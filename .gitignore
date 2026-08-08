@@ -1,0 +1,31 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# PyInstaller / Build outputs
+build/
+dist/
+*.manifest
+
+# Database & Storage
+*.db
+*.sqlite3
+
+# Logs & Temporary files
+logs/
+*.log
+scratch/
+
+# Environments
+.venv/
+venv/
+ENV/
+env/
+.env
+
+# IDE & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
