@@ -1,7 +1,4 @@
-import ctypes
-import os
-import platform
-import tkinter.font as tkfont
+from PyQt6.QtGui import QFont, QFontDatabase
 from pathlib import Path
 from .constants import FONT_DIR
 
@@ -12,25 +9,28 @@ _FONT_FILES = {
     "Inter Bold": FONT_DIR / "Inter-Bold.otf",
 }
 
+_fonts_registered = False
+
 
 def register_fonts() -> None:
-    if platform.system() != "Windows":
+    global _fonts_registered
+    if _fonts_registered:
         return
-    FR_PRIVATE = 0x10
     for path in _FONT_FILES.values():
         if path.exists():
-            try:
-                ctypes.windll.gdi32.AddFontResourceExW(str(path), FR_PRIVATE, 0)
-            except Exception:
-                pass
+            QFontDatabase.addApplicationFont(str(path))
+    _fonts_registered = True
 
 
-def ui_font(size: int, weight: str = "normal"):
+def ui_font(size: int, weight: str = "normal") -> QFont:
     family = "Inter"
+    font = QFont(family, size)
     if weight == "bold":
-        family = "Inter Bold"
+        font.setWeight(QFont.Weight.Bold)
     elif weight == "semibold":
-        family = "Inter SemiBold"
+        font.setWeight(QFont.Weight.DemiBold)
     elif weight == "medium":
-        family = "Inter Medium"
-    return (family, size)
+        font.setWeight(QFont.Weight.Medium)
+    else:
+        font.setWeight(QFont.Weight.Normal)
+    return font

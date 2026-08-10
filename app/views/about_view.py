@@ -1,235 +1,344 @@
-import tkinter as tk
-from tkinter import ttk
+from PyQt6.QtWidgets import (
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
+    QFrame, QScrollArea, QGridLayout
+)
+from PyQt6.QtCore import Qt
 import webbrowser
 from ..utils.constants import COLORS, DEVELOPER_URL
 from ..utils.fonts import ui_font
 
-class AboutView:
-    def __init__(self, parent, controller):
-        self.parent = parent
+
+def _link_button(text, bg, fg, hover_bg, hover_fg, font_weight="medium"):
+    btn = QPushButton(text)
+    btn.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn.setFont(ui_font(9, font_weight))
+    btn.setStyleSheet(f"""
+        QPushButton {{
+            background-color: {bg};
+            color: {fg};
+            border: none;
+            border-radius: 6px;
+            padding: 7px 16px;
+            font-size: 12px;
+        }}
+        QPushButton:hover {{
+            background-color: {hover_bg};
+            color: {hover_fg};
+        }}
+    """)
+    return btn
+
+
+class AboutView(QWidget):
+    def __init__(self, controller):
+        super().__init__()
         self.controller = controller
-        self.frame = tk.Frame(parent, bg=COLORS["bg"])
+        self.setStyleSheet(f"background-color: {COLORS['bg']};")
         self._build()
 
-    def _apply_hover(self, widget, bg_normal, bg_hover, fg_normal, fg_hover):
-        widget.bind("<Enter>", lambda e: widget.config(bg=bg_hover, fg=fg_hover) if widget.cget("state") != "disabled" else None)
-        widget.bind("<Leave>", lambda e: widget.config(bg=bg_normal, fg=fg_normal) if widget.cget("state") != "disabled" else None)
-
     def _build(self):
-        self.frame.grid_rowconfigure(1, weight=1)
-        self.frame.grid_columnconfigure(0, weight=1)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(34, 28, 34, 24)
+        layout.setSpacing(0)
 
-        # Top Header Bar
-        header = tk.Frame(self.frame, bg=COLORS["bg"])
-        header.grid(row=0, column=0, sticky="ew", padx=34, pady=(25, 14))
-        header.grid_columnconfigure(0, weight=1)
+        # Header
+        header = QHBoxLayout()
+        title_box = QVBoxLayout()
+        title = QLabel("About Developer")
+        title.setFont(ui_font(24, "bold"))
+        title.setStyleSheet(f"color: {COLORS['text']}; background: transparent; border: none;")
+        title_box.addWidget(title)
+        desc = QLabel("Developer portfolio, technical skills, and contact information.")
+        desc.setFont(ui_font(10))
+        desc.setStyleSheet(f"color: {COLORS['muted']}; background: transparent; border: none;")
+        title_box.addWidget(desc)
+        header.addLayout(title_box, 1)
 
-        title_box = tk.Frame(header, bg=COLORS["bg"])
-        title_box.grid(row=0, column=0, sticky="w")
-        tk.Label(title_box, text="About Developer", bg=COLORS["bg"], fg=COLORS["text"], font=ui_font(24, "bold")).pack(anchor="w")
-        tk.Label(title_box, text="Developer portfolio, technical skills, and contact information.", bg=COLORS["bg"], fg=COLORS["muted"], font=ui_font(10)).pack(anchor="w", pady=(2, 0))
+        btn_browser = _link_button("Open Portfolio Website", COLORS["card2"], COLORS["text"], COLORS["primary"], "#ffffff")
+        btn_browser.clicked.connect(lambda: webbrowser.open(DEVELOPER_URL))
+        header.addWidget(btn_browser, 0, Qt.AlignmentFlag.AlignTop)
+        layout.addLayout(header)
+        layout.addSpacing(18)
 
-        btn_browser = tk.Button(
-            header,
-            text="🌐 Open Portfolio Website",
-            command=lambda: webbrowser.open(DEVELOPER_URL),
-            bd=0,
-            bg=COLORS["card2"],
-            fg=COLORS["text"],
-            activebackground=COLORS["primary"],
-            activeforeground="white",
-            font=ui_font(9, "medium"),
-            cursor="hand2",
-            padx=16,
-            pady=8
-        )
-        btn_browser.grid(row=0, column=1, sticky="e")
-        self._apply_hover(btn_browser, COLORS["card2"], COLORS["primary"], COLORS["text"], "white")
+        # Scrollable content
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setStyleSheet(f"background: {COLORS['bg']}; border: none;")
 
-        # Main Scrollable Body
-        canvas = tk.Canvas(self.frame, bg=COLORS["bg"], bd=0, highlightthickness=0)
-        canvas.grid(row=1, column=0, sticky="nsew", padx=(34, 0), pady=(0, 20))
-
-        scroll = ttk.Scrollbar(self.frame, orient="vertical", command=canvas.yview)
-        scroll.grid(row=1, column=1, sticky="ns", padx=(0, 16))
-        canvas.configure(yscrollcommand=scroll.set)
-
-        self.content = tk.Frame(canvas, bg=COLORS["bg"])
-        canvas_window = canvas.create_window((0, 0), window=self.content, anchor="nw")
-
-        def _on_resize(e):
-            canvas.itemconfig(canvas_window, width=e.width)
-
-        canvas.bind("<Configure>", _on_resize)
-        self.content.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
-        canvas.bind_all("<MouseWheel>", lambda e: canvas.yview_scroll(int(-e.delta / 120), "units") if self.frame.winfo_ismapped() else None)
+        content = QWidget()
+        content.setStyleSheet(f"background: {COLORS['bg']};")
+        self.content_layout = QVBoxLayout(content)
+        self.content_layout.setContentsMargins(0, 0, 10, 0)
+        self.content_layout.setSpacing(16)
 
         self._build_hero_card()
         self._build_bio_card()
         self._build_skills_grid()
         self._build_contact_card()
+        self.content_layout.addStretch()
+
+        scroll.setWidget(content)
+        layout.addWidget(scroll, 1)
 
     def _build_hero_card(self):
-        hero = tk.Frame(self.content, bg=COLORS["card"], highlightbackground=COLORS["border"], highlightthickness=1)
-        hero.pack(fill="x", pady=(0, 16), padx=(0, 10))
-        hero.grid_columnconfigure(1, weight=1)
+        card = QFrame()
+        card.setObjectName("HeroCard")
+        card.setStyleSheet(f"""
+            QFrame#HeroCard {{
+                background-color: {COLORS['card']};
+                border: 1px solid {COLORS['border']};
+                border-radius: 10px;
+            }}
+        """)
+        cl = QHBoxLayout(card)
+        cl.setContentsMargins(20, 20, 20, 20)
+        cl.setSpacing(20)
 
-        # Brand Badge Avatar
-        avatar_box = tk.Frame(hero, bg=COLORS["card2"], padx=24, pady=24)
-        avatar_box.grid(row=0, column=0, padx=20, pady=20, sticky="ns")
-        tk.Label(avatar_box, text="< AlFandoXeon />", bg=COLORS["card2"], fg="#FF3B30", font=ui_font(16, "bold")).pack()
-        tk.Label(avatar_box, text="DEVELOPER", bg=COLORS["card2"], fg=COLORS["muted"], font=ui_font(8, "bold")).pack(pady=(4, 0))
+        # Avatar badge
+        avatar = QFrame()
+        avatar.setObjectName("AvatarBadge")
+        avatar.setFixedSize(180, 100)
+        avatar.setStyleSheet(f"""
+            QFrame#AvatarBadge {{
+                background-color: {COLORS['card2']};
+                border-radius: 8px;
+                border: 1px solid {COLORS['border']};
+            }}
+        """)
+        al = QVBoxLayout(avatar)
+        al.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        tag = QLabel("< AlFandoXeon />")
+        tag.setFont(ui_font(15, "bold"))
+        tag.setStyleSheet("color: #FF3B30; background: transparent; border: none;")
+        tag.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        al.addWidget(tag)
+        dev_lbl = QLabel("DEVELOPER")
+        dev_lbl.setFont(ui_font(8, "bold"))
+        dev_lbl.setStyleSheet(f"color: {COLORS['muted']}; background: transparent; border: none;")
+        dev_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        al.addWidget(dev_lbl)
+        cl.addWidget(avatar)
 
-        # Main Info
-        info_box = tk.Frame(hero, bg=COLORS["card"])
-        info_box.grid(row=0, column=1, padx=(0, 20), pady=20, sticky="ew")
+        # Info widget (container without borders)
+        info = QWidget()
+        info.setStyleSheet("background: transparent; border: none;")
+        il = QVBoxLayout(info)
+        il.setContentsMargins(0, 0, 0, 0)
+        il.setSpacing(4)
 
-        top_row = tk.Frame(info_box, bg=COLORS["card"])
-        top_row.pack(fill="x")
+        name_row = QWidget()
+        name_row.setStyleSheet("background: transparent; border: none;")
+        nrl = QHBoxLayout(name_row)
+        nrl.setContentsMargins(0, 0, 0, 0)
 
-        tk.Label(top_row, text="Grateo Alfando Atmojo", bg=COLORS["card"], fg=COLORS["text"], font=ui_font(20, "bold")).pack(side="left")
-        
-        badge = tk.Frame(top_row, bg="#1E1014", highlightbackground="#FF3B30", highlightthickness=1, padx=10, pady=2)
-        badge.pack(side="right")
-        tk.Label(badge, text="🔴 Tersedia untuk Proyek", bg="#1E1014", fg="#FF6B6B", font=ui_font(8, "semibold")).pack()
+        name = QLabel("Grateo Alfando Atmojo")
+        name.setFont(ui_font(20, "bold"))
+        name.setStyleSheet(f"color: {COLORS['text']}; background: transparent; border: none;")
+        nrl.addWidget(name)
+        nrl.addStretch()
 
-        tk.Label(info_box, text="@AlfandoXeon", bg=COLORS["card"], fg=COLORS["primary"], font=ui_font(10, "semibold")).pack(anchor="w", pady=(2, 6))
-        tk.Label(info_box, text="Teknik Informatika — IT Network | Developer & IT Support", bg=COLORS["card"], fg=COLORS["muted"], font=ui_font(10)).pack(anchor="w", pady=(0, 14))
+        badge = QLabel("Tersedia untuk Proyek")
+        badge.setFont(ui_font(8, "semibold"))
+        badge.setStyleSheet("""
+            color: #FF6B6B;
+            background-color: #1E1014;
+            border: 1px solid #FF3B30;
+            border-radius: 4px;
+            padding: 3px 10px;
+        """)
+        nrl.addWidget(badge)
+        il.addWidget(name_row)
 
-        # Quick Links
-        links_box = tk.Frame(info_box, bg=COLORS["card"])
-        links_box.pack(fill="x")
+        handle = QLabel("@AlfandoXeon")
+        handle.setFont(ui_font(10, "semibold"))
+        handle.setStyleSheet(f"color: {COLORS['primary']}; background: transparent; border: none;")
+        il.addWidget(handle)
 
-        btn1 = tk.Button(
-            links_box,
-            text="🌐 Portfolio Website",
-            command=lambda: webbrowser.open(DEVELOPER_URL),
-            bd=0,
-            bg=COLORS["primary"],
-            fg="#000000",
-            activebackground=COLORS["primary_hover"],
-            activeforeground="#000000",
-            font=ui_font(9, "bold"),
-            cursor="hand2",
-            padx=14,
-            pady=6
-        )
-        btn1.pack(side="left", padx=(0, 8))
-        self._apply_hover(btn1, COLORS["primary"], COLORS["primary_hover"], "#000000", "#000000")
+        role = QLabel("Teknik Informatika — IT Network | Developer & IT Support")
+        role.setFont(ui_font(10))
+        role.setStyleSheet(f"color: {COLORS['muted']}; background: transparent; border: none;")
+        il.addWidget(role)
+        il.addSpacing(10)
 
-        btn2 = tk.Button(
-            links_box,
-            text="💬 Hubungi Saya",
-            command=lambda: webbrowser.open(DEVELOPER_URL),
-            bd=0,
-            bg=COLORS["card2"],
-            fg=COLORS["text"],
-            activebackground=COLORS["border"],
-            activeforeground=COLORS["text"],
-            font=ui_font(9, "medium"),
-            cursor="hand2",
-            padx=14,
-            pady=6
-        )
-        btn2.pack(side="left", padx=4)
-        self._apply_hover(btn2, COLORS["card2"], COLORS["border"], COLORS["text"], COLORS["text"])
+        links = QWidget()
+        links.setStyleSheet("background: transparent; border: none;")
+        lkl = QHBoxLayout(links)
+        lkl.setContentsMargins(0, 0, 0, 0)
+        lkl.setSpacing(8)
+
+        btn1 = _link_button("Portfolio Website", COLORS["primary"], "#000000", COLORS["primary_hover"], "#000000", "bold")
+        btn1.clicked.connect(lambda: webbrowser.open(DEVELOPER_URL))
+        lkl.addWidget(btn1)
+
+        btn2 = _link_button("Hubungi Saya", COLORS["card2"], COLORS["text"], COLORS["border"], COLORS["text"])
+        btn2.clicked.connect(lambda: webbrowser.open(DEVELOPER_URL))
+        lkl.addWidget(btn2)
+        lkl.addStretch()
+
+        il.addWidget(links)
+        cl.addWidget(info, 1)
+        self.content_layout.addWidget(card)
 
     def _build_bio_card(self):
-        card = tk.Frame(self.content, bg=COLORS["card"], highlightbackground=COLORS["border"], highlightthickness=1)
-        card.pack(fill="x", pady=(0, 16), padx=(0, 10))
+        card = QFrame()
+        card.setObjectName("BioCard")
+        card.setStyleSheet(f"""
+            QFrame#BioCard {{
+                background-color: {COLORS['card']};
+                border: 1px solid {COLORS['border']};
+                border-radius: 10px;
+            }}
+        """)
+        cl = QVBoxLayout(card)
+        cl.setContentsMargins(20, 16, 20, 16)
 
-        tk.Label(card, text="📌 Tentang Developer", bg=COLORS["card"], fg=COLORS["text"], font=ui_font(12, "bold")).pack(anchor="w", padx=20, pady=(16, 8))
+        title = QLabel("Tentang Developer")
+        title.setFont(ui_font(12, "bold"))
+        title.setStyleSheet(f"color: {COLORS['text']}; background: transparent; border: none;")
+        cl.addWidget(title)
+        cl.addSpacing(8)
 
-        bio_text = (
+        bio = QLabel(
             "Grateo Alfando Atmojo (dikenal secara profesional sebagai AlfandoXeon) adalah seorang "
             "Software Developer, IT Network Engineer, dan Content Creator. Berfokus pada pengembangan "
             "aplikasi desktop & web yang modern, performan, serta mudah digunakan. Berpengalaman dalam "
             "mengelola arsitektur jaringan komputer, otomatisasi sistem berbasis Python, dan desain antarmuka pengguna (UI/UX)."
         )
-
-        tk.Label(
-            card,
-            text=bio_text,
-            bg=COLORS["card"],
-            fg=COLORS["muted"],
-            font=ui_font(9),
-            anchor="w",
-            justify="left",
-            wraplength=760
-        ).pack(fill="x", padx=20, pady=(0, 16))
+        bio.setFont(ui_font(9))
+        bio.setStyleSheet(f"color: {COLORS['muted']}; background: transparent; border: none;")
+        bio.setWordWrap(True)
+        cl.addWidget(bio)
+        self.content_layout.addWidget(card)
 
     def _build_skills_grid(self):
-        card = tk.Frame(self.content, bg=COLORS["card"], highlightbackground=COLORS["border"], highlightthickness=1)
-        card.pack(fill="x", pady=(0, 16), padx=(0, 10))
+        card = QFrame()
+        card.setObjectName("SkillsCard")
+        card.setStyleSheet(f"""
+            QFrame#SkillsCard {{
+                background-color: {COLORS['card']};
+                border: 1px solid {COLORS['border']};
+                border-radius: 10px;
+            }}
+        """)
+        cl = QVBoxLayout(card)
+        cl.setContentsMargins(20, 16, 20, 16)
 
-        tk.Label(card, text="🚀 Keahlian & Spesialisasi", bg=COLORS["card"], fg=COLORS["text"], font=ui_font(12, "bold")).pack(anchor="w", padx=20, pady=(16, 12))
-
-        grid_frame = tk.Frame(card, bg=COLORS["card"])
-        grid_frame.pack(fill="x", padx=14, pady=(0, 16))
-        grid_frame.grid_columnconfigure(0, weight=1, uniform="skill_col")
-        grid_frame.grid_columnconfigure(1, weight=1, uniform="skill_col")
+        title = QLabel("Keahlian & Spesialisasi")
+        title.setFont(ui_font(12, "bold"))
+        title.setStyleSheet(f"color: {COLORS['text']}; background: transparent; border: none;")
+        cl.addWidget(title)
+        cl.addSpacing(12)
 
         skills = [
-            ("🐍 Python & Software Engineering", "Pengembangan aplikasi desktop GUI (Tkinter, PySide), integrasi REST API, serta alat otomatisasi & scraping."),
-            ("🌐 Web Development & Frontend", "Desain web responsif berbasis HTML5, CSS3, JavaScript, serta pembuatan antarmuka modern yang interaktif."),
-            ("📡 IT Network & Infrastructure", "Pengelolaan arsitektur jaringan komputer, routing, switching, pemeliharaan sistem & IT Support."),
-            ("🎬 Media Production & Editing", "Pembuatan konten digital, editing video, branding visual, serta pengelolaan channel YouTube."),
+            ("Python & Software Engineering", "Pengembangan aplikasi desktop GUI (PyQt6, Tkinter), integrasi REST API, serta alat otomatisasi & scraping."),
+            ("Web Development & Frontend", "Desain web responsif berbasis HTML5, CSS3, JavaScript, serta pembuatan antarmuka modern yang interaktif."),
+            ("IT Network & Infrastructure", "Pengelolaan arsitektur jaringan komputer, routing, switching, pemeliharaan sistem & IT Support."),
+            ("Media Production & Editing", "Pembuatan konten digital, editing video, branding visual, serta pengelolaan channel YouTube."),
         ]
 
-        for idx, (title, desc) in enumerate(skills):
+        grid = QGridLayout()
+        grid.setSpacing(10)
+        for idx, (skill_title, skill_desc) in enumerate(skills):
             r = idx // 2
             c = idx % 2
-            item = tk.Frame(grid_frame, bg=COLORS["card2"], highlightbackground=COLORS["border"], highlightthickness=1, padx=14, pady=12)
-            item.grid(row=r, column=c, sticky="nsew", padx=6, pady=6)
-            tk.Label(item, text=title, bg=COLORS["card2"], fg=COLORS["primary"], font=ui_font(10, "bold"), anchor="w").pack(fill="x")
-            tk.Label(item, text=desc, bg=COLORS["card2"], fg=COLORS["muted"], font=ui_font(8), anchor="w", justify="left", wraplength=340).pack(fill="x", pady=(4, 0))
+            item = QFrame()
+            item.setObjectName("SkillItem")
+            item.setStyleSheet(f"""
+                QFrame#SkillItem {{
+                    background-color: {COLORS['card2']};
+                    border: 1px solid {COLORS['border']};
+                    border-radius: 8px;
+                }}
+                QFrame#SkillItem:hover {{
+                    border-color: {COLORS['primary']};
+                }}
+            """)
+            il = QVBoxLayout(item)
+            il.setContentsMargins(14, 12, 14, 12)
+
+            st = QLabel(skill_title)
+            st.setFont(ui_font(10, "bold"))
+            st.setStyleSheet(f"color: {COLORS['primary']}; background: transparent; border: none;")
+            il.addWidget(st)
+
+            sd = QLabel(skill_desc)
+            sd.setFont(ui_font(8))
+            sd.setStyleSheet(f"color: {COLORS['muted']}; background: transparent; border: none;")
+            sd.setWordWrap(True)
+            il.addWidget(sd)
+
+            grid.addWidget(item, r, c)
+
+        cl.addLayout(grid)
+        self.content_layout.addWidget(card)
 
     def _build_contact_card(self):
-        card = tk.Frame(self.content, bg=COLORS["card"], highlightbackground=COLORS["border"], highlightthickness=1)
-        card.pack(fill="x", pady=(0, 20), padx=(0, 10))
+        card = QFrame()
+        card.setObjectName("ContactCard")
+        card.setStyleSheet(f"""
+            QFrame#ContactCard {{
+                background-color: {COLORS['card']};
+                border: 1px solid {COLORS['border']};
+                border-radius: 10px;
+            }}
+        """)
+        cl = QVBoxLayout(card)
+        cl.setContentsMargins(20, 16, 20, 16)
 
-        tk.Label(card, text="🔗 Tautan Resmi & Portofolio", bg=COLORS["card"], fg=COLORS["text"], font=ui_font(12, "bold")).pack(anchor="w", padx=20, pady=(16, 12))
+        title = QLabel("Tautan Resmi & Portofolio")
+        title.setFont(ui_font(12, "bold"))
+        title.setStyleSheet(f"color: {COLORS['text']}; background: transparent; border: none;")
+        cl.addWidget(title)
+        cl.addSpacing(12)
 
         links = [
-            ("🌐 Portfolio Website", DEVELOPER_URL, "Website resmi berisi karya, proyek, dan musik."),
-            ("💻 GitHub Profile", "https://github.com/alfandoxeon", "Repository kode sumber open-source & proyek aktif."),
+            ("Portfolio Website", DEVELOPER_URL, "Website resmi berisi karya, proyek, dan musik."),
+            ("GitHub Profile", "https://github.com/alfandoxeon", "Repository kode sumber open-source & proyek aktif."),
         ]
 
         for name, url, desc in links:
-            row = tk.Frame(card, bg=COLORS["card2"], highlightbackground=COLORS["border"], highlightthickness=1, padx=14, pady=10)
-            row.pack(fill="x", padx=20, pady=(0, 8))
+            row = QFrame()
+            row.setObjectName("ContactRow")
+            row.setStyleSheet(f"""
+                QFrame#ContactRow {{
+                    background-color: {COLORS['card2']};
+                    border: 1px solid {COLORS['border']};
+                    border-radius: 8px;
+                }}
+                QFrame#ContactRow:hover {{
+                    border-color: {COLORS['primary']};
+                }}
+            """)
+            rl = QVBoxLayout(row)
+            rl.setContentsMargins(14, 10, 14, 10)
 
-            top = tk.Frame(row, bg=COLORS["card2"])
-            top.pack(fill="x")
+            top = QWidget()
+            top.setStyleSheet("background: transparent; border: none;")
+            tl = QHBoxLayout(top)
+            tl.setContentsMargins(0, 0, 0, 0)
 
-            tk.Label(top, text=name, bg=COLORS["card2"], fg=COLORS["text"], font=ui_font(9, "bold")).pack(side="left")
-            btn = tk.Button(
-                top,
-                text="Kunjungi ↗",
-                command=lambda u=url: webbrowser.open(u),
-                bd=0,
-                bg=COLORS["primary"],
-                fg="#000000",
-                activebackground=COLORS["primary_hover"],
-                activeforeground="#000000",
-                font=ui_font(8, "bold"),
-                cursor="hand2",
-                padx=10,
-                pady=4
-            )
-            btn.pack(side="right")
-            self._apply_hover(btn, COLORS["primary"], COLORS["primary_hover"], "#000000", "#000000")
+            n = QLabel(name)
+            n.setFont(ui_font(9, "bold"))
+            n.setStyleSheet(f"color: {COLORS['text']}; background: transparent; border: none;")
+            tl.addWidget(n)
+            tl.addStretch()
 
-            tk.Label(row, text=desc, bg=COLORS["card2"], fg=COLORS["muted"], font=ui_font(8), anchor="w").pack(fill="x", pady=(2, 0))
+            btn = _link_button("Kunjungi", COLORS["primary"], "#000000", COLORS["primary_hover"], "#000000", "bold")
+            btn.clicked.connect(lambda checked, u=url: webbrowser.open(u))
+            tl.addWidget(btn)
+            rl.addWidget(top)
+
+            d = QLabel(desc)
+            d.setFont(ui_font(8))
+            d.setStyleSheet(f"color: {COLORS['muted']}; background: transparent; border: none;")
+            rl.addWidget(d)
+            cl.addWidget(row)
+
+        self.content_layout.addWidget(card)
 
     def set_loading(self, busy):
         pass
 
     def render(self, info):
         pass
-
-    def show(self):
-        self.frame.grid(row=0, column=0, sticky="nsew")
-
-    def hide(self):
-        self.frame.grid_forget()

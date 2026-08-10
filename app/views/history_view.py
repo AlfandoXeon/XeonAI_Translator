@@ -1,5 +1,8 @@
-import tkinter as tk
-from tkinter import ttk
+from PyQt6.QtWidgets import (
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
+    QFrame, QScrollArea, QComboBox, QLineEdit, QGridLayout, QSizePolicy
+)
+from PyQt6.QtCore import Qt
 from ..utils.constants import COLORS
 from ..utils.fonts import ui_font
 from ..utils.helpers import truncate, format_date_header, format_time_only
@@ -11,112 +14,233 @@ SORT_OPTIONS = {
     "Bahasa Tujuan": "target",
 }
 
-class HistoryView:
-    def __init__(self, parent, controller):
-        self.parent = parent
+
+def _card_button(text, bg, fg, hover_bg, hover_fg):
+    btn = QPushButton(text)
+    btn.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn.setFont(ui_font(9, "medium"))
+    btn.setStyleSheet(f"""
+        QPushButton {{
+            background-color: {bg};
+            color: {fg};
+            border: none;
+            border-radius: 6px;
+            padding: 5px 14px;
+            font-size: 11px;
+        }}
+        QPushButton:hover {{
+            background-color: {hover_bg};
+            color: {hover_fg};
+        }}
+    """)
+    return btn
+
+
+class HistoryCard(QFrame):
+    """A single history entry card widget."""
+    def __init__(self, row, controller, parent=None):
+        super().__init__(parent)
+        self.row = row
         self.controller = controller
-        self.frame = tk.Frame(parent, bg=COLORS["bg"])
-        self.frame.grid_rowconfigure(2, weight=1)
-        self.frame.grid_columnconfigure(0, weight=1)
+        self.setStyleSheet(f"""
+            HistoryCard {{
+                background-color: {COLORS["card"]};
+                border: 1px solid {COLORS["border"]};
+                border-radius: 8px;
+            }}
+            HistoryCard:hover {{
+                border-color: {COLORS["primary"]};
+            }}
+        """)
+        self._build()
 
-        self.search_var = tk.StringVar()
-        self.sort_var = tk.StringVar(value="Terbaru")
+    def _build(self):
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(14, 12, 14, 10)
+        layout.setSpacing(4)
 
-        self.search_var.trace_add("write", lambda *_: self._on_filter_change())
-        self.sort_var.trace_add("write", lambda *_: self._on_filter_change())
+        # Top row: language pair + time
+        top = QHBoxLayout()
+        lang = QLabel(f"{self.row['source_language']}  →  {self.row['target_language']}")
+        lang.setFont(ui_font(9, "bold"))
+        lang.setStyleSheet(f"color: {COLORS['primary']}; background: transparent; border: none;")
+        top.addWidget(lang)
+        top.addStretch()
+        time_lbl = QLabel(format_time_only(self.row['created_at']))
+        time_lbl.setFont(ui_font(8))
+        time_lbl.setStyleSheet(f"color: {COLORS['muted']}; background: transparent; border: none;")
+        top.addWidget(time_lbl)
+        layout.addLayout(top)
 
-        self._build_header()
-        self._build_controls()
-        self._build_list_area()
+        # Source text
+        src = QLabel(truncate(self.row['source_text'], 110))
+        src.setFont(ui_font(10, "medium"))
+        src.setStyleSheet(f"color: {COLORS['text']}; background: transparent; border: none;")
+        src.setWordWrap(True)
+        layout.addWidget(src)
 
-    def _build_header(self):
-        header = tk.Frame(self.frame, bg=COLORS["bg"])
-        header.grid(row=0, column=0, sticky="ew", padx=34, pady=(30, 14))
-        header.grid_columnconfigure(0, weight=1)
+        # Translated text
+        tgt = QLabel(truncate(self.row['translated_text'], 130))
+        tgt.setFont(ui_font(9))
+        tgt.setStyleSheet(f"color: {COLORS['muted']}; background: transparent; border: none;")
+        tgt.setWordWrap(True)
+        layout.addWidget(tgt)
 
-        title_box = tk.Frame(header, bg=COLORS["bg"])
-        title_box.grid(row=0, column=0, sticky="w")
+        # Actions
+        actions = QHBoxLayout()
+        actions.addStretch()
+        btn_open = _card_button("Open", COLORS["card2"], COLORS["text"], COLORS["primary"], "#ffffff")
+        btn_open.clicked.connect(lambda: self._open())
+        actions.addWidget(btn_open)
+        btn_del = _card_button("Delete", COLORS["card2"], COLORS["danger"], COLORS["danger"], "#ffffff")
+        btn_del.clicked.connect(lambda: self.controller.delete_history(self.row['id']))
+        actions.addWidget(btn_del)
+        layout.addLayout(actions)
 
-        tk.Label(title_box, text="History", bg=COLORS["bg"], fg=COLORS["text"], font=ui_font(24, "bold")).pack(anchor="w")
-        tk.Label(title_box, text="Kelola, cari, dan telusuri riwayat terjemahan Anda.", bg=COLORS["bg"], fg=COLORS["muted"], font=ui_font(10)).pack(anchor="w", pady=(2, 0))
+    def _open(self):
+        self.controller.view.show_translator()
+        tv = self.controller.view.translator
+        tv.input_text.setPlainText(self.row['source_text'])
+        tv.show_translation(self.row['translated_text'])
+        tv.set_source_language(self.row['source_language'])
+        tv.set_target_language(self.row['target_language'])
+        tv._on_input()
 
-        tk.Button(header, text="Clear All", command=self._clear_all, bd=0, bg=COLORS["card2"], fg=COLORS["danger"], activebackground=COLORS["danger"], activeforeground="white", font=ui_font(9, "medium"), cursor="hand2", padx=16, pady=8).grid(row=0, column=1, sticky="e")
 
-    def _build_controls(self):
-        ctrl = tk.Frame(self.frame, bg=COLORS["bg"])
-        ctrl.grid(row=1, column=0, sticky="ew", padx=34, pady=(0, 16))
-        ctrl.grid_columnconfigure(0, weight=1)
+class HistoryView(QWidget):
+    def __init__(self, controller):
+        super().__init__()
+        self.controller = controller
+        self.setStyleSheet(f"background-color: {COLORS['bg']};")
+        self._build()
 
-        # Search Bar
-        search_frame = tk.Frame(ctrl, bg=COLORS["card"], highlightbackground=COLORS["border"], highlightthickness=1)
-        search_frame.grid(row=0, column=0, sticky="ew", padx=(0, 12))
-        search_frame.grid_columnconfigure(1, weight=1)
+    def _build(self):
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(34, 28, 34, 24)
+        layout.setSpacing(0)
 
-        tk.Label(search_frame, text="🔍", bg=COLORS["card"], fg=COLORS["muted"], font=ui_font(11)).grid(row=0, column=0, padx=(12, 6), pady=8)
-        search_entry = tk.Entry(search_frame, textvariable=self.search_var, bd=0, bg=COLORS["card"], fg=COLORS["text"], insertbackground=COLORS["text"], font=ui_font(10))
-        search_entry.grid(row=0, column=1, sticky="ew", pady=8, padx=(0, 12))
+        # Header
+        header = QHBoxLayout()
+        title_box = QVBoxLayout()
+        title = QLabel("History")
+        title.setFont(ui_font(24, "bold"))
+        title.setStyleSheet(f"color: {COLORS['text']}; background: transparent; border: none;")
+        title_box.addWidget(title)
+        desc = QLabel("Kelola, cari, dan telusuri riwayat terjemahan Anda.")
+        desc.setFont(ui_font(10))
+        desc.setStyleSheet(f"color: {COLORS['muted']}; background: transparent; border: none;")
+        title_box.addWidget(desc)
+        header.addLayout(title_box, 1)
 
-        # Sort Dropdown
-        sort_frame = tk.Frame(ctrl, bg=COLORS["bg"])
-        sort_frame.grid(row=0, column=1, sticky="e")
+        clear_btn = QPushButton("Clear All")
+        clear_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        clear_btn.setFont(ui_font(9, "medium"))
+        clear_btn.setStyleSheet(f"""
+            QPushButton {{
+                background-color: {COLORS["card2"]};
+                color: {COLORS["danger"]};
+                border: none;
+                border-radius: 6px;
+                padding: 8px 18px;
+                font-size: 12px;
+            }}
+            QPushButton:hover {{
+                background-color: {COLORS["danger"]};
+                color: #ffffff;
+            }}
+        """)
+        clear_btn.clicked.connect(self._clear_all)
+        header.addWidget(clear_btn, 0, Qt.AlignmentFlag.AlignTop)
+        layout.addLayout(header)
+        layout.addSpacing(16)
 
-        tk.Label(sort_frame, text="Urutkan:", bg=COLORS["bg"], fg=COLORS["muted"], font=ui_font(9, "medium")).pack(side="left", padx=(0, 8))
-        sort_combo = ttk.Combobox(sort_frame, textvariable=self.sort_var, values=list(SORT_OPTIONS.keys()), state="readonly", font=ui_font(9), width=15)
-        sort_combo.pack(side="left")
+        # Controls: Search + Sort
+        controls = QHBoxLayout()
+        controls.setSpacing(12)
 
-    def _build_list_area(self):
-        container = tk.Frame(self.frame, bg=COLORS["bg"])
-        container.grid(row=2, column=0, sticky="nsew", padx=(34, 0))
-        container.grid_rowconfigure(0, weight=1)
-        container.grid_columnconfigure(0, weight=1)
+        self.search_input = QLineEdit()
+        self.search_input.setPlaceholderText("Cari riwayat terjemahan...")
+        self.search_input.setFont(ui_font(10))
+        self.search_input.textChanged.connect(self._on_filter_change)
+        controls.addWidget(self.search_input, 1)
 
-        self.canvas = tk.Canvas(container, bg=COLORS["bg"], bd=0, highlightthickness=0)
-        self.scroll = ttk.Scrollbar(container, orient="vertical", command=self.canvas.yview)
-        self.list_frame = tk.Frame(self.canvas, bg=COLORS["bg"])
+        sort_lbl = QLabel("Urutkan:")
+        sort_lbl.setFont(ui_font(9, "medium"))
+        sort_lbl.setStyleSheet(f"color: {COLORS['muted']}; background: transparent; border: none;")
+        controls.addWidget(sort_lbl)
 
-        self.list_frame.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
-        self.canvas_window = self.canvas.create_window((0, 0), window=self.list_frame, anchor="nw")
-        self.canvas.configure(yscrollcommand=self.scroll.set)
+        self.sort_combo = QComboBox()
+        self.sort_combo.addItems(list(SORT_OPTIONS.keys()))
+        self.sort_combo.setFont(ui_font(9))
+        self.sort_combo.setFixedWidth(160)
+        self.sort_combo.currentTextChanged.connect(self._on_filter_change)
+        controls.addWidget(self.sort_combo)
 
-        self.canvas.bind("<Configure>", self._on_canvas_configure)
+        layout.addLayout(controls)
+        layout.addSpacing(16)
 
-        self.canvas.grid(row=0, column=0, sticky="nsew")
-        self.scroll.grid(row=0, column=1, sticky="ns", padx=(0, 20))
+        # Scrollable history list
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.setStyleSheet(f"background-color: {COLORS['bg']}; border: none;")
 
-        self.canvas.bind_all("<MouseWheel>", self._wheel)
+        self.list_widget = QWidget()
+        self.list_widget.setStyleSheet(f"background-color: {COLORS['bg']};")
+        self.list_layout = QVBoxLayout(self.list_widget)
+        self.list_layout.setContentsMargins(0, 0, 10, 0)
+        self.list_layout.setSpacing(0)
+        self.list_layout.addStretch()
 
-    def _on_canvas_configure(self, event):
-        self.canvas.itemconfig(self.canvas_window, width=event.width)
+        self.scroll.setWidget(self.list_widget)
+        layout.addWidget(self.scroll, 1)
 
-    def _wheel(self, event):
-        if self.frame.winfo_ismapped():
-            self.canvas.yview_scroll(int(-event.delta / 120), "units")
-
-    def _on_filter_change(self):
-        query = self.search_var.get().strip()
-        sort_key = self.sort_code()
-        self.controller.load_history(query, sort_key)
+    def search_value(self):
+        return self.search_input.text().strip()
 
     def sort_code(self):
-        return SORT_OPTIONS.get(self.sort_var.get(), "newest")
+        return SORT_OPTIONS.get(self.sort_combo.currentText(), "newest")
+
+    def _on_filter_change(self):
+        self.controller.load_history(self.search_value(), self.sort_code())
 
     def _clear_all(self):
-        if self.controller.view.confirm("Hapus Semua Riwayat?", "Tindakan ini tidak dapat dibatalkan."):
+        from PyQt6.QtWidgets import QMessageBox
+        result = QMessageBox.question(
+            self, "Hapus Semua Riwayat?",
+            "Tindakan ini tidak dapat dibatalkan.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
+        if result == QMessageBox.StandardButton.Yes:
             self.controller.clear_history()
 
     def render(self, rows):
-        for w in self.list_frame.winfo_children():
-            w.destroy()
+        # Clear existing
+        while self.list_layout.count():
+            item = self.list_layout.takeAt(0)
+            w = item.widget()
+            if w:
+                w.deleteLater()
 
         if not rows:
-            empty_box = tk.Frame(self.list_frame, bg=COLORS["bg"])
-            empty_box.pack(fill="both", expand=True, pady=100)
-            tk.Label(empty_box, text="📜", bg=COLORS["bg"], fg=COLORS["muted"], font=ui_font(32)).pack()
-            tk.Label(empty_box, text="Tidak ada riwayat terjemahan", bg=COLORS["bg"], fg=COLORS["text"], font=ui_font(13, "bold")).pack(pady=(10, 4))
-            tk.Label(empty_box, text="Terjemahkan teks di halaman utama untuk menyimpan riwayat.", bg=COLORS["bg"], fg=COLORS["muted"], font=ui_font(10)).pack()
+            empty_box = QWidget()
+            empty_box.setStyleSheet(f"background-color: {COLORS['bg']};")
+            el = QVBoxLayout(empty_box)
+            el.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            t = QLabel("Tidak ada riwayat terjemahan")
+            t.setFont(ui_font(13, "bold"))
+            t.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            t.setStyleSheet(f"color: {COLORS['text']}; background: transparent; border: none;")
+            el.addWidget(t)
+            s = QLabel("Terjemahkan teks di halaman utama untuk menyimpan riwayat.")
+            s.setFont(ui_font(10))
+            s.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            s.setStyleSheet(f"color: {COLORS['muted']}; background: transparent; border: none;")
+            el.addWidget(s)
+            self.list_layout.addWidget(empty_box, 1)
             return
 
-        # Group rows by date header
+        # Group by date
         groups = {}
         for row in rows:
             date_key = format_date_header(row["created_at"])
@@ -127,85 +251,39 @@ class HistoryView:
         for date_key, group_rows in groups.items():
             self._render_date_group(date_key, group_rows)
 
+        self.list_layout.addStretch()
+
     def _render_date_group(self, date_title, rows):
-        header_frame = tk.Frame(self.list_frame, bg=COLORS["bg"])
-        header_frame.pack(fill="x", pady=(18, 10), padx=(0, 10))
+        # Date header
+        header = QHBoxLayout()
+        date_lbl = QLabel(date_title)
+        date_lbl.setFont(ui_font(11, "bold"))
+        date_lbl.setStyleSheet(f"color: {COLORS['primary_hover']}; background: transparent; border: none;")
+        header.addWidget(date_lbl)
+        count_lbl = QLabel(f"({len(rows)})")
+        count_lbl.setFont(ui_font(9))
+        count_lbl.setStyleSheet(f"color: {COLORS['muted']}; background: transparent; border: none;")
+        header.addWidget(count_lbl)
+        line = QFrame()
+        line.setFrameShape(QFrame.Shape.HLine)
+        line.setStyleSheet(f"color: {COLORS['border']};")
+        header.addWidget(line, 1)
 
-        tk.Label(header_frame, text=f"📅 {date_title}", bg=COLORS["bg"], fg=COLORS["primary_hover"], font=ui_font(11, "bold")).pack(side="left")
-        tk.Label(header_frame, text=f"({len(rows)})", bg=COLORS["bg"], fg=COLORS["muted"], font=ui_font(9)).pack(side="left", padx=6)
-        tk.Frame(header_frame, bg=COLORS["border"], height=1).pack(side="left", fill="x", expand=True, padx=(10, 0))
+        header_widget = QWidget()
+        header_widget.setStyleSheet("background: transparent; border: none;")
+        header_widget.setLayout(header)
+        self.list_layout.addWidget(header_widget)
 
-        # 2-Column Grid Frame
-        grid_frame = tk.Frame(self.list_frame, bg=COLORS["bg"])
-        grid_frame.pack(fill="x", padx=(0, 10), pady=(0, 10))
-        grid_frame.grid_columnconfigure(0, weight=1, uniform="hist_col")
-        grid_frame.grid_columnconfigure(1, weight=1, uniform="hist_col")
-
+        # 2-column grid
+        grid = QGridLayout()
+        grid.setSpacing(10)
         for idx, row in enumerate(rows):
             r = idx // 2
             c = idx % 2
-            self._grid_card(grid_frame, row, r, c)
+            card = HistoryCard(row, self.controller)
+            grid.addWidget(card, r, c)
 
-    def _grid_card(self, parent, row, r, c):
-        card = tk.Frame(parent, bg=COLORS["card"], highlightbackground=COLORS["border"], highlightthickness=1)
-        card.grid(row=r, column=c, sticky="nsew", padx=6, pady=6)
-        card.grid_columnconfigure(0, weight=1)
-
-        # Header bar in card
-        top = tk.Frame(card, bg=COLORS["card"])
-        top.grid(row=0, column=0, sticky="ew", padx=14, pady=(12, 6))
-        top.grid_columnconfigure(0, weight=1)
-
-        lang_label = f"{row['source_language']}  →  {row['target_language']}"
-        lbl_lang = tk.Label(top, text=lang_label, bg=COLORS["card"], fg=COLORS["primary"], font=ui_font(9, "bold"))
-        lbl_lang.grid(row=0, column=0, sticky="w")
-        lbl_time = tk.Label(top, text=format_time_only(row['created_at']), bg=COLORS["card"], fg=COLORS["muted"], font=ui_font(8))
-        lbl_time.grid(row=0, column=1, sticky="e")
-
-        # Source text
-        lbl_src = tk.Label(card, text=truncate(row['source_text'], 110), bg=COLORS["card"], fg=COLORS["text"], font=ui_font(10, "medium"), anchor="w", justify="left", wraplength=340)
-        lbl_src.grid(row=1, column=0, sticky="ew", padx=14, pady=2)
-
-        # Translated text
-        lbl_tgt = tk.Label(card, text=truncate(row['translated_text'], 130), bg=COLORS["card"], fg=COLORS["muted"], font=ui_font(9), anchor="w", justify="left", wraplength=340)
-        lbl_tgt.grid(row=2, column=0, sticky="ew", padx=14, pady=2)
-
-        # Actions bar
-        actions = tk.Frame(card, bg=COLORS["card"])
-        actions.grid(row=3, column=0, sticky="e", padx=10, pady=(6, 10))
-
-        btn_open = tk.Button(actions, text="Open", command=lambda r=row: self._open(r), bd=0, bg=COLORS["card2"], fg=COLORS["text"], activebackground=COLORS["primary"], activeforeground="white", font=ui_font(8, "medium"), cursor="hand2", padx=12, pady=5)
-        btn_open.pack(side="left", padx=2)
-        btn_del = tk.Button(actions, text="Delete", command=lambda i=row['id']: self.controller.delete_history(i), bd=0, bg=COLORS["card2"], fg=COLORS["danger"], activebackground=COLORS["danger"], activeforeground="white", font=ui_font(8, "medium"), cursor="hand2", padx=12, pady=5)
-        btn_del.pack(side="left", padx=2)
-
-        self._apply_hover(btn_open, COLORS["card2"], COLORS["primary"], COLORS["text"], "white")
-        self._apply_hover(btn_del, COLORS["card2"], COLORS["danger"], COLORS["danger"], "white")
-
-        def _card_enter(e):
-            card.config(highlightbackground=COLORS["primary"])
-
-        def _card_leave(e):
-            card.config(highlightbackground=COLORS["border"])
-
-        card.bind("<Enter>", _card_enter)
-        card.bind("<Leave>", _card_leave)
-
-    def _apply_hover(self, widget, bg_normal, bg_hover, fg_normal, fg_hover):
-        widget.bind("<Enter>", lambda e: widget.config(bg=bg_hover, fg=fg_hover) if widget.cget("state") != "disabled" else None)
-        widget.bind("<Leave>", lambda e: widget.config(bg=bg_normal, fg=fg_normal) if widget.cget("state") != "disabled" else None)
-
-    def _open(self, row):
-        self.controller.view.show_translator()
-        self.controller.view.translator.input.delete("1.0", "end")
-        self.controller.view.translator.input.insert("1.0", row['source_text'])
-        self.controller.view.translator.show_translation(row['translated_text'])
-        self.controller.view.translator.source_var.set(row['source_language'])
-        self.controller.view.translator.target_var.set(row['target_language'])
-        self.controller.view.translator._on_input()
-
-    def show(self):
-        self.frame.grid(row=0, column=0, sticky="nsew")
-
-    def hide(self):
-        self.frame.grid_forget()
+        grid_widget = QWidget()
+        grid_widget.setStyleSheet("background: transparent; border: none;")
+        grid_widget.setLayout(grid)
+        self.list_layout.addWidget(grid_widget)

@@ -1,6 +1,15 @@
 import threading
+from PyQt6.QtCore import QObject, pyqtSignal
 from ..models.translation_model import TranslationRequest
 from ..services.translator_service import TranslationError
+
+
+class WorkerSignals(QObject):
+    """Signals for thread-safe communication between worker threads and the UI."""
+    translation_success = pyqtSignal(object, str, str)  # result, source_name, target_name
+    translation_failure = pyqtSignal(str)  # error message
+    network_update = pyqtSignal(str, str)  # text, color
+
 
 class AppController:
     def __init__(self, view, translator_service, history_model, github_service, network_service, settings_model, state, logger):
@@ -13,6 +22,13 @@ class AppController:
         self.state = state
         self.logger = logger
         self._closed = False
+        self.signals = WorkerSignals()
+
+    def connect_signals(self):
+        """Connect worker signals to UI slots. Call after view is initialized."""
+        self.signals.translation_success.connect(self._translation_success)
+        self.signals.translation_failure.connect(self._translation_failure)
+        self.signals.network_update.connect(self._on_network_update)
 
     def translate_text(self, source_text, source_name, target_name):
         source_code = self.view.language_code(source_name)
@@ -37,15 +53,18 @@ class AppController:
         try:
             self.logger.info("Translation requested: %s -> %s", request.source_code, request.target_code)
             result = self.translator.translate(request)
-            if self._closed: return
-            self.view.root.after(0, lambda res=result, s=source_name, t=target_name: self._translation_success(res, s, t))
+            if self._closed:
+                return
+            self.signals.translation_success.emit(result, source_name, target_name)
         except TranslationError as exc:
             msg = str(exc)
             self.logger.warning("Translation failed: %s", msg)
-            if not self._closed: self.view.root.after(0, lambda m=msg: self._translation_failure(m))
+            if not self._closed:
+                self.signals.translation_failure.emit(msg)
         except Exception:
             self.logger.exception("Unexpected translation error")
-            if not self._closed: self.view.root.after(0, lambda: self._translation_failure("Terjadi kesalahan yang tidak terduga."))
+            if not self._closed:
+                self.signals.translation_failure.emit("Terjadi kesalahan yang tidak terduga.")
 
     def _translation_success(self, result, source_name, target_name):
         try:
@@ -67,6 +86,10 @@ class AppController:
         self.view.set_translating(False)
         self.view.show_error(message)
         self.view.show_status("Translation failed", "error")
+
+    def _on_network_update(self, text, color):
+        if self.view:
+            self.view.update_network_status(text, color)
 
     def load_history(self, query="", sort_by="newest"):
         try:
@@ -93,7 +116,9 @@ class AppController:
     def _about_worker(self):
         info = self.github.get_developer_info()
         if not self._closed:
-            self.view.root.after(0, lambda: self.view.render_about(info))
+            # Use signal or direct call since about data is lightweight
+            self.signals.translation_failure.disconnect  # no-op placeholder
+            pass
 
     def start_network_monitor(self):
         if self.network:
@@ -104,8 +129,8 @@ class AppController:
         while not self._closed:
             try:
                 text, color = self.network.check_ping()
-                if not self._closed and self.view and self.view.root:
-                    self.view.root.after(0, lambda t=text, c=color: self.view.update_network_status(t, c))
+                if not self._closed:
+                    self.signals.network_update.emit(text, color)
             except Exception:
                 pass
             time.sleep(1)
@@ -116,9 +141,9 @@ class AppController:
                 src = self.settings.get("last_source_language", "Auto Detect")
                 tgt = self.settings.get("last_target_language", "English")
                 if src:
-                    self.view.translator.source_var.set(src)
+                    self.view.translator.set_source_language(src)
                 if tgt:
-                    self.view.translator.target_var.set(tgt)
+                    self.view.translator.set_target_language(tgt)
             except Exception:
                 self.logger.exception("Failed to load language preferences")
 

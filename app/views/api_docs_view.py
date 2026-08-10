@@ -1,246 +1,350 @@
-import tkinter as tk
-from tkinter import ttk
+from PyQt6.QtWidgets import (
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
+    QFrame, QScrollArea, QPlainTextEdit, QApplication
+)
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QFont
 from ..utils.constants import COLORS
 from ..utils.fonts import ui_font
 
 CODE_EXAMPLES = {
     "python": (
-        "Python (requests)",
-        """import requests
+        "Python (deep-translator)",
+        """from deep_translator import GoogleTranslator
 
-url = "https://api.mymemory.translated.net/get"
-params = {
-    "q": "Halo dunia!",
-    "langpair": "id|en"
-}
+# Translate Indonesian to English
+result = GoogleTranslator(
+    source="id",
+    target="en"
+).translate("Halo dunia!")
 
-response = requests.get(url, params=params, timeout=10)
-data = response.json()
+print("Result:", result)
+# Output: Hello World!
 
-translated_text = data.get("responseData", {}).get("translatedText")
-print("Result:", translated_text)
-# Output: Hello World!"""
+
+# Auto-detect source language
+result = GoogleTranslator(
+    source="auto",
+    target="ja"
+).translate("Good morning!")
+
+print("Result:", result)
+# Output: おはようございます！
+
+
+# Get all supported languages
+languages = GoogleTranslator().get_supported_languages(as_dict=True)
+print(f"{len(languages)} languages available")"""
     ),
     "javascript": (
         "JavaScript (fetch)",
-        """const text = "Halo dunia!";
+        """// Using Google Translate via unofficial API endpoint
+const text = "Halo dunia!";
 const sourceLang = "id";
 const targetLang = "en";
 
-const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${sourceLang}|${targetLang}`;
+const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sourceLang}&tl=${targetLang}&dt=t&q=${encodeURIComponent(text)}`;
 
 fetch(url)
   .then(res => res.json())
   .then(data => {
-    console.log("Result:", data.responseData.translatedText);
+    const translated = data[0].map(x => x[0]).join("");
+    console.log("Result:", translated);
   })
   .catch(err => console.error("Error:", err));"""
     ),
     "curl": (
         "cURL (Terminal)",
-        """curl -X GET "https://api.mymemory.translated.net/get?q=Halo%20dunia!&langpair=id|en" \\
-  -H "Accept: application/json\""""
+        """# Translate using Google Translate endpoint
+curl -s "https://translate.googleapis.com/translate_a/single?client=gtx&sl=id&tl=en&dt=t&q=Halo%20dunia!" \\
+  | python -m json.tool"""
     ),
 }
 
-class ApiDocsView:
-    def __init__(self, parent, controller):
-        self.parent = parent
+
+class ApiDocsView(QWidget):
+    def __init__(self, controller):
+        super().__init__()
         self.controller = controller
-        self.frame = tk.Frame(parent, bg=COLORS["bg"])
         self.active_lang = "python"
+        self.setStyleSheet(f"background-color: {COLORS['bg']};")
         self._build()
 
     def _build(self):
-        self.frame.grid_rowconfigure(1, weight=1)
-        self.frame.grid_columnconfigure(0, weight=1)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(34, 28, 34, 24)
+        layout.setSpacing(0)
 
         # Header
-        header = tk.Frame(self.frame, bg=COLORS["bg"])
-        header.grid(row=0, column=0, sticky="ew", padx=34, pady=(25, 14))
-        header.grid_columnconfigure(0, weight=1)
+        title = QLabel("API Documentation")
+        title.setFont(ui_font(24, "bold"))
+        title.setStyleSheet(f"color: {COLORS['text']}; background: transparent; border: none;")
+        layout.addWidget(title)
+        desc = QLabel("Integration guide, code examples, and usage reference for developers.")
+        desc.setFont(ui_font(10))
+        desc.setStyleSheet(f"color: {COLORS['muted']}; background: transparent; border: none;")
+        layout.addWidget(desc)
+        layout.addSpacing(18)
 
-        title_box = tk.Frame(header, bg=COLORS["bg"])
-        title_box.grid(row=0, column=0, sticky="w")
-        tk.Label(title_box, text="API Documentation", bg=COLORS["bg"], fg=COLORS["text"], font=ui_font(24, "bold")).pack(anchor="w")
-        tk.Label(title_box, text="Integration guide, endpoints, and code examples for developers.", bg=COLORS["bg"], fg=COLORS["muted"], font=ui_font(10)).pack(anchor="w", pady=(2, 0))
+        # Scrollable content
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setStyleSheet(f"background: {COLORS['bg']}; border: none;")
 
-        # Main scrollable body
-        canvas = tk.Canvas(self.frame, bg=COLORS["bg"], bd=0, highlightthickness=0)
-        canvas.grid(row=1, column=0, sticky="nsew", padx=(34, 0), pady=(0, 20))
+        content = QWidget()
+        content.setStyleSheet(f"background: {COLORS['bg']};")
+        cl = QVBoxLayout(content)
+        cl.setContentsMargins(0, 0, 10, 0)
+        cl.setSpacing(16)
 
-        scroll = ttk.Scrollbar(self.frame, orient="vertical", command=canvas.yview)
-        scroll.grid(row=1, column=1, sticky="ns", padx=(0, 16))
-        canvas.configure(yscrollcommand=scroll.set)
+        # Endpoint card
+        self._build_endpoint_card(cl)
 
-        self.content = tk.Frame(canvas, bg=COLORS["bg"])
-        canvas_window = canvas.create_window((0, 0), window=self.content, anchor="nw")
+        # Code examples card
+        self._build_code_card(cl)
 
-        def _on_resize(e):
-            canvas.itemconfig(canvas_window, width=e.width)
+        # Parameters card
+        self._build_params_card(cl)
 
-        canvas.bind("<Configure>", _on_resize)
-        self.content.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
-        canvas.bind_all("<MouseWheel>", lambda e: canvas.yview_scroll(int(-e.delta / 120), "units") if self.frame.winfo_ismapped() else None)
+        cl.addStretch()
+        scroll.setWidget(content)
+        layout.addWidget(scroll, 1)
 
-        self._build_endpoint_card()
-        self._build_code_examples_card()
-        self._build_params_table()
+    def _build_endpoint_card(self, parent_layout):
+        card = QFrame()
+        card.setStyleSheet(f"""
+            QFrame {{
+                background-color: {COLORS['card']};
+                border: 1px solid {COLORS['border']};
+                border-radius: 10px;
+            }}
+        """)
+        cl = QVBoxLayout(card)
+        cl.setContentsMargins(20, 16, 20, 16)
 
-    def _build_endpoint_card(self):
-        card = tk.Frame(self.content, bg=COLORS["card"], highlightbackground=COLORS["border"], highlightthickness=1)
-        card.pack(fill="x", pady=(0, 16), padx=(0, 10))
+        top = QHBoxLayout()
+        badge = QLabel("LIBRARY")
+        badge.setFont(ui_font(9, "bold"))
+        badge.setStyleSheet(f"""
+            color: #000000;
+            background-color: {COLORS['success']};
+            border-radius: 4px;
+            padding: 4px 10px;
+            border: none;
+        """)
+        top.addWidget(badge)
 
-        top = tk.Frame(card, bg=COLORS["card"])
-        top.pack(fill="x", padx=20, pady=16)
+        endpoint = QLabel("deep-translator  ·  GoogleTranslator")
+        endpoint.setFont(ui_font(12, "bold"))
+        endpoint.setStyleSheet(f"color: {COLORS['primary']}; background: transparent; border: none;")
+        top.addWidget(endpoint)
+        top.addStretch()
+        cl.addLayout(top)
+        cl.addSpacing(8)
 
-        # GET Badge
-        badge = tk.Label(top, text="GET", bg=COLORS["success"], fg="#000000", font=ui_font(9, "bold"), padx=10, pady=4)
-        badge.pack(side="left", padx=(0, 12))
-
-        endpoint_text = "https://api.mymemory.translated.net/get"
-        tk.Label(top, text=endpoint_text, bg=COLORS["card"], fg=COLORS["primary"], font=ui_font(12, "bold")).pack(side="left")
-
-        desc = tk.Label(
-            card,
-            text="General translation API endpoint provided by MyMemory. Free tier does not require an API key for up to 5,000 chars/day.",
-            bg=COLORS["card"],
-            fg=COLORS["muted"],
-            font=ui_font(9),
-            anchor="w",
-            justify="left"
+        desc = QLabel(
+            "Python library for Google Translate. No API key required. Supports 130+ languages with auto-detection. "
+            "Install via: pip install deep-translator"
         )
-        desc.pack(fill="x", padx=20, pady=(0, 16))
+        desc.setFont(ui_font(9))
+        desc.setStyleSheet(f"color: {COLORS['muted']}; background: transparent; border: none;")
+        desc.setWordWrap(True)
+        cl.addWidget(desc)
 
-    def _build_code_examples_card(self):
-        card = tk.Frame(self.content, bg=COLORS["card"], highlightbackground=COLORS["border"], highlightthickness=1)
-        card.pack(fill="x", pady=(0, 16), padx=(0, 10))
+        parent_layout.addWidget(card)
 
-        header = tk.Frame(card, bg=COLORS["card"])
-        header.pack(fill="x", padx=20, pady=(16, 12))
-        header.grid_columnconfigure(0, weight=1)
+    def _build_code_card(self, parent_layout):
+        card = QFrame()
+        card.setStyleSheet(f"""
+            QFrame {{
+                background-color: {COLORS['card']};
+                border: 1px solid {COLORS['border']};
+                border-radius: 10px;
+            }}
+        """)
+        cl = QVBoxLayout(card)
+        cl.setContentsMargins(20, 16, 20, 16)
 
-        tk.Label(header, text="Code Snippets", bg=COLORS["card"], fg=COLORS["text"], font=ui_font(12, "bold")).grid(row=0, column=0, sticky="w")
+        header = QHBoxLayout()
+        t = QLabel("Code Snippets")
+        t.setFont(ui_font(12, "bold"))
+        t.setStyleSheet(f"color: {COLORS['text']}; background: transparent; border: none;")
+        header.addWidget(t)
+        header.addStretch()
 
-        # Copy button
-        self.copy_btn = tk.Button(
-            header,
-            text="📋 Copy Snippet",
-            command=self._copy_code,
-            bd=0,
-            bg=COLORS["card2"],
-            fg=COLORS["text"],
-            activebackground=COLORS["primary"],
-            activeforeground="white",
-            font=ui_font(9, "medium"),
-            cursor="hand2",
-            padx=14,
-            pady=6
-        )
-        self.copy_btn.grid(row=0, column=1, sticky="e")
-        self._apply_hover(self.copy_btn, COLORS["card2"], COLORS["primary"], COLORS["text"], "white")
+        self.copy_btn = QPushButton("Copy Snippet")
+        self.copy_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.copy_btn.setFont(ui_font(9, "medium"))
+        self.copy_btn.setStyleSheet(f"""
+            QPushButton {{
+                background-color: {COLORS['card2']};
+                color: {COLORS['text']};
+                border: none;
+                border-radius: 6px;
+                padding: 6px 14px;
+                font-size: 12px;
+            }}
+            QPushButton:hover {{
+                background-color: {COLORS['primary']};
+                color: #000000;
+            }}
+        """)
+        self.copy_btn.clicked.connect(self._copy_code)
+        header.addWidget(self.copy_btn)
+        cl.addLayout(header)
+        cl.addSpacing(10)
 
-        # Tabs for language selection
-        tabs_bar = tk.Frame(card, bg=COLORS["card"])
-        tabs_bar.pack(fill="x", padx=20, pady=(0, 10))
-
+        # Tab buttons
+        tabs = QHBoxLayout()
+        tabs.setSpacing(8)
         self.tab_buttons = {}
         for key, (label, _) in CODE_EXAMPLES.items():
-            btn = tk.Button(
-                tabs_bar,
-                text=label,
-                command=lambda k=key: self._select_tab(k),
-                bd=0,
-                bg=COLORS["card2"],
-                fg=COLORS["muted"],
-                activebackground=COLORS["primary"],
-                activeforeground="white",
-                font=ui_font(9, "medium"),
-                cursor="hand2",
-                padx=14,
-                pady=6
-            )
-            btn.pack(side="left", padx=(0, 8))
-            self._apply_hover(btn, COLORS["card2"], COLORS["indigo"], COLORS["muted"], "white")
+            btn = QPushButton(label)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setFont(ui_font(9, "medium"))
+            btn.clicked.connect(lambda checked, k=key: self._select_tab(k))
+            tabs.addWidget(btn)
             self.tab_buttons[key] = btn
+        tabs.addStretch()
+        cl.addLayout(tabs)
+        cl.addSpacing(10)
 
-        # Code display box
-        code_box = tk.Frame(card, bg="#060B12", highlightbackground=COLORS["border"], highlightthickness=1)
-        code_box.pack(fill="x", padx=20, pady=(0, 16))
-        code_box.grid_columnconfigure(0, weight=1)
-
-        self.code_text = tk.Text(
-            code_box,
-            wrap="none",
-            height=14,
-            bd=0,
-            highlightthickness=0,
-            bg="#060B12",
-            fg="#E2E8F0",
-            insertbackground="white",
-            selectbackground=COLORS["primary"],
-            font=("Consolas", 10),
-            padx=14,
-            pady=12
-        )
-        self.code_text.grid(row=0, column=0, sticky="nsew")
+        # Code display
+        self.code_text = QPlainTextEdit()
+        self.code_text.setReadOnly(True)
+        self.code_text.setFont(QFont("Consolas", 10))
+        self.code_text.setMinimumHeight(280)
+        self.code_text.setStyleSheet(f"""
+            QPlainTextEdit {{
+                background-color: #060B12;
+                color: #E2E8F0;
+                border: 1px solid {COLORS['border']};
+                border-radius: 8px;
+                padding: 14px;
+                font-family: Consolas, monospace;
+                font-size: 12px;
+            }}
+        """)
+        cl.addWidget(self.code_text)
 
         self._select_tab("python")
+        parent_layout.addWidget(card)
 
-    def _build_params_table(self):
-        card = tk.Frame(self.content, bg=COLORS["card"], highlightbackground=COLORS["border"], highlightthickness=1)
-        card.pack(fill="x", pady=(0, 20), padx=(0, 10))
+    def _build_params_card(self, parent_layout):
+        card = QFrame()
+        card.setStyleSheet(f"""
+            QFrame {{
+                background-color: {COLORS['card']};
+                border: 1px solid {COLORS['border']};
+                border-radius: 10px;
+            }}
+        """)
+        cl = QVBoxLayout(card)
+        cl.setContentsMargins(20, 16, 20, 16)
 
-        tk.Label(card, text="Query Parameters", bg=COLORS["card"], fg=COLORS["text"], font=ui_font(12, "bold")).pack(anchor="w", padx=20, pady=(16, 12))
+        t = QLabel("Constructor Parameters")
+        t.setFont(ui_font(12, "bold"))
+        t.setStyleSheet(f"color: {COLORS['text']}; background: transparent; border: none;")
+        cl.addWidget(t)
+        cl.addSpacing(12)
 
         params = [
-            ("q", "String", "Required", "Teks yang ingin diterjemahkan (URL Encoded)."),
-            ("langpair", "String", "Required", "Pasangan bahasa sumber & tujuan (Format: 'id|en' atau 'autodetect|ja')."),
-            ("de", "String", "Optional", "Email pengguna untuk kuota tambahan gratis."),
+            ("source", "String", "Required", "Kode bahasa sumber (contoh: 'id', 'en', 'auto' untuk deteksi otomatis)."),
+            ("target", "String", "Required", "Kode bahasa tujuan (contoh: 'en', 'ja', 'ko')."),
+            ("text", "String", "Required", "Teks yang ingin diterjemahkan (dikirim ke metode .translate())."),
         ]
 
-        for name, ptype, req, desc in params:
-            row = tk.Frame(card, bg=COLORS["card2"], highlightbackground=COLORS["border"], highlightthickness=1)
-            row.pack(fill="x", padx=20, pady=(0, 8))
+        for name, ptype, req, desc_text in params:
+            row = QFrame()
+            row.setStyleSheet(f"""
+                QFrame {{
+                    background-color: {COLORS['card2']};
+                    border: 1px solid {COLORS['border']};
+                    border-radius: 8px;
+                }}
+            """)
+            rl = QVBoxLayout(row)
+            rl.setContentsMargins(14, 10, 14, 10)
 
-            top = tk.Frame(row, bg=COLORS["card2"])
-            top.pack(fill="x", padx=14, pady=(10, 4))
-
-            tk.Label(top, text=name, bg=COLORS["card2"], fg=COLORS["primary"], font=ui_font(10, "bold")).pack(side="left")
-            tk.Label(top, text=f"type: {ptype}", bg=COLORS["card2"], fg=COLORS["muted"], font=ui_font(8)).pack(side="left", padx=10)
+            top = QHBoxLayout()
+            n = QLabel(name)
+            n.setFont(ui_font(10, "bold"))
+            n.setStyleSheet(f"color: {COLORS['primary']}; background: transparent; border: none;")
+            top.addWidget(n)
+            tp = QLabel(f"type: {ptype}")
+            tp.setFont(ui_font(8))
+            tp.setStyleSheet(f"color: {COLORS['muted']}; background: transparent; border: none;")
+            top.addWidget(tp)
+            top.addStretch()
 
             req_bg = COLORS["warning"] if req == "Required" else COLORS["muted"]
-            tk.Label(top, text=req, bg=req_bg, fg="#000000" if req == "Required" else "white", font=ui_font(7, "bold"), padx=6, pady=1).pack(side="right")
+            req_fg = "#000000" if req == "Required" else "#ffffff"
+            req_lbl = QLabel(req)
+            req_lbl.setFont(ui_font(7, "bold"))
+            req_lbl.setStyleSheet(f"color: {req_fg}; background-color: {req_bg}; border-radius: 3px; padding: 2px 6px; border: none;")
+            top.addWidget(req_lbl)
+            rl.addLayout(top)
 
-            tk.Label(row, text=desc, bg=COLORS["card2"], fg=COLORS["text"], font=ui_font(9), anchor="w").pack(fill="x", padx=14, pady=(0, 10))
+            d = QLabel(desc_text)
+            d.setFont(ui_font(9))
+            d.setStyleSheet(f"color: {COLORS['text']}; background: transparent; border: none;")
+            d.setWordWrap(True)
+            rl.addWidget(d)
+            cl.addWidget(row)
+
+        parent_layout.addWidget(card)
 
     def _select_tab(self, key):
         self.active_lang = key
         for k, btn in self.tab_buttons.items():
             active = k == key
-            btn.config(
-                bg=COLORS["primary"] if active else COLORS["card2"],
-                fg="white" if active else COLORS["muted"]
-            )
-        code_content = CODE_EXAMPLES[key][1]
-        self.code_text.config(state="normal")
-        self.code_text.delete("1.0", "end")
-        self.code_text.insert("1.0", code_content)
-        self.code_text.config(state="disabled")
+            btn.setStyleSheet(f"""
+                QPushButton {{
+                    background-color: {COLORS['primary'] if active else COLORS['card2']};
+                    color: {"#000000" if active else COLORS['muted']};
+                    border: none;
+                    border-radius: 6px;
+                    padding: 6px 14px;
+                    font-size: 12px;
+                }}
+                QPushButton:hover {{
+                    background-color: {COLORS['primary'] if active else COLORS['indigo']};
+                    color: {"#000000" if active else "#ffffff"};
+                }}
+            """)
+        self.code_text.setPlainText(CODE_EXAMPLES[key][1])
 
     def _copy_code(self):
-        code = self.code_text.get("1.0", "end-1c")
-        self.frame.clipboard_clear()
-        self.frame.clipboard_append(code)
-        self.copy_btn.config(text="✓ Copied!", bg=COLORS["success"], fg="#000000")
-        self.frame.after(2000, lambda: self.copy_btn.config(text="📋 Copy Snippet", bg=COLORS["card2"], fg=COLORS["text"]))
+        code = self.code_text.toPlainText()
+        QApplication.clipboard().setText(code)
+        self.copy_btn.setText("Copied!")
+        self.copy_btn.setStyleSheet(f"""
+            QPushButton {{
+                background-color: {COLORS['success']};
+                color: #000000;
+                border: none;
+                border-radius: 6px;
+                padding: 6px 14px;
+                font-size: 12px;
+            }}
+        """)
+        from PyQt6.QtCore import QTimer
+        QTimer.singleShot(2000, self._reset_copy_btn)
 
-    def _apply_hover(self, widget, bg_normal, bg_hover, fg_normal, fg_hover):
-        widget.bind("<Enter>", lambda e: widget.config(bg=bg_hover, fg=fg_hover) if widget.cget("state") != "disabled" else None)
-        widget.bind("<Leave>", lambda e: widget.config(bg=bg_normal, fg=fg_normal) if widget.cget("state") != "disabled" else None)
-
-    def show(self):
-        self.frame.grid(row=0, column=0, sticky="nsew")
-
-    def hide(self):
-        self.frame.grid_forget()
+    def _reset_copy_btn(self):
+        self.copy_btn.setText("Copy Snippet")
+        self.copy_btn.setStyleSheet(f"""
+            QPushButton {{
+                background-color: {COLORS['card2']};
+                color: {COLORS['text']};
+                border: none;
+                border-radius: 6px;
+                padding: 6px 14px;
+                font-size: 12px;
+            }}
+            QPushButton:hover {{
+                background-color: {COLORS['primary']};
+                color: #000000;
+            }}
+        """)

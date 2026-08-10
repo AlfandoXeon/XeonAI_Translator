@@ -1,222 +1,268 @@
-import tkinter as tk
-from tkinter import ttk
+from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QComboBox, QPlainTextEdit, QFrame, QCompleter, QSizePolicy
+from PyQt6.QtCore import Qt, QStringListModel, QSortFilterProxyModel
+from PyQt6.QtGui import QFont
 from ..utils.constants import COLORS, LANGUAGES, MAX_INPUT_CHARS
 from ..utils.fonts import ui_font
 
-class SearchableCombobox(ttk.Combobox):
-    """Custom Combobox with live-search filtering.
-    For source language comboboxes, 'Auto Detect' is always kept at index 0 at the top.
-    """
-    def __init__(self, parent, textvariable, all_values, is_source=False, **kwargs):
-        super().__init__(parent, textvariable=textvariable, values=all_values, **kwargs)
-        self.all_values = list(all_values)
-        self.is_source = is_source
-        self._var = textvariable
 
-        self.bind("<KeyRelease>", self._on_key_release)
-        self.bind("<Button-1>", self._on_click)
-        self.bind("<FocusOut>", self._on_focus_out)
+class SearchableComboBox(QComboBox):
+    """QComboBox with live search filtering via QCompleter."""
+    def __init__(self, items, parent=None):
+        super().__init__(parent)
+        self.setEditable(True)
+        self.addItems(items)
+        self.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
 
-    def _on_click(self, event):
-        self._reset_values()
+        # Completer for search
+        completer = QCompleter(items)
+        completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        completer.setFilterMode(Qt.MatchFlag.MatchContains)
+        completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+        self.setCompleter(completer)
 
-    def _reset_values(self):
-        self["values"] = self.all_values
+        # When user picks from completer popup, update combo selection
+        self.lineEdit().returnPressed.connect(self._validate_text)
 
-    def _on_key_release(self, event):
-        if event.keysym in ("Up", "Down", "Return", "Escape", "Tab", "Right", "Left"):
-            return
-        query = self.get().strip().lower()
-        if not query:
-            self._reset_values()
-            return
+    def _validate_text(self):
+        text = self.currentText().strip()
+        idx = self.findText(text, Qt.MatchFlag.MatchFixedString)
+        if idx >= 0:
+            self.setCurrentIndex(idx)
 
-        if self.is_source:
-            matches = [v for v in self.all_values if v != "Auto Detect" and query in v.lower()]
-            filtered = ["Auto Detect"] + matches
+    def focusOutEvent(self, event):
+        text = self.currentText().strip()
+        idx = self.findText(text, Qt.MatchFlag.MatchFixedString)
+        if idx >= 0:
+            self.setCurrentIndex(idx)
         else:
-            filtered = [v for v in self.all_values if query in v.lower()]
-
-        self["values"] = filtered if filtered else self.all_values
-
-    def _on_focus_out(self, event):
-        val = self.get().strip()
-        if val not in self.all_values:
-            matched = next((v for v in self.all_values if v.lower() == val.lower()), None)
-            if matched:
-                self.set(matched)
-            else:
-                self._reset_values()
-                if self.is_source:
-                    self.set("Auto Detect")
-                else:
-                    self.set("English")
+            # Reset to first item if invalid
+            self.setCurrentIndex(0)
+        super().focusOutEvent(event)
 
 
-class TranslatorView:
-    def __init__(self, parent, controller):
-        self.parent = parent
+def _action_button(text, bg, fg, hover_bg, hover_fg, font_weight="medium", padding="10px 22px"):
+    btn = QPushButton(text)
+    btn.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn.setFont(ui_font(11, font_weight))
+    btn.setStyleSheet(f"""
+        QPushButton {{
+            background-color: {bg};
+            color: {fg};
+            border: none;
+            border-radius: 8px;
+            padding: {padding};
+            font-size: 13px;
+        }}
+        QPushButton:hover {{
+            background-color: {hover_bg};
+            color: {hover_fg};
+        }}
+        QPushButton:disabled {{
+            background-color: {COLORS["border"]};
+            color: {COLORS["muted"]};
+        }}
+    """)
+    return btn
+
+
+class TranslatorView(QWidget):
+    def __init__(self, controller):
+        super().__init__()
         self.controller = controller
         self.max_input_chars = MAX_INPUT_CHARS
-        self.frame = tk.Frame(parent, bg=COLORS["bg"])
+        self.setStyleSheet(f"background-color: {COLORS['bg']};")
         self._build()
 
     def _build(self):
-        self.frame.grid_rowconfigure(3, weight=1)
-        self.frame.grid_columnconfigure(0, weight=1)
-        self.frame.grid_columnconfigure(1, weight=1)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(34, 28, 34, 24)
+        layout.setSpacing(0)
 
-        header = tk.Frame(self.frame, bg=COLORS["bg"])
-        header.grid(row=0, column=0, columnspan=2, sticky="ew", padx=34, pady=(30, 18))
-        tk.Label(header, text="Translator", bg=COLORS["bg"], fg=COLORS["text"], font=ui_font(24, "bold")).pack(anchor="w")
-        tk.Label(header, text="Translate text quickly without clutter.", bg=COLORS["bg"], fg=COLORS["muted"], font=ui_font(10)).pack(anchor="w", pady=(5, 0))
+        # Header
+        title = QLabel("Translator")
+        title.setFont(ui_font(24, "bold"))
+        title.setStyleSheet(f"color: {COLORS['text']}; background: transparent;")
+        layout.addWidget(title)
 
-        langbar = tk.Frame(self.frame, bg=COLORS["bg"])
-        langbar.grid(row=1, column=0, columnspan=2, sticky="ew", padx=34, pady=(0, 14))
-        langbar.grid_columnconfigure(0, weight=1)
-        langbar.grid_columnconfigure(2, weight=1)
+        desc = QLabel("Translate text quickly without clutter.")
+        desc.setFont(ui_font(10))
+        desc.setStyleSheet(f"color: {COLORS['muted']}; background: transparent;")
+        layout.addWidget(desc)
+        layout.addSpacing(18)
 
-        self.source_var = tk.StringVar(value="Auto Detect")
-        self.target_var = tk.StringVar(value="English")
+        # Language bar
+        lang_bar = QHBoxLayout()
+        lang_bar.setSpacing(12)
 
         source_values = list(LANGUAGES.keys())
         target_values = [k for k in LANGUAGES.keys() if k != "Auto Detect"]
 
-        self.source_combo = SearchableCombobox(langbar, textvariable=self.source_var, all_values=source_values, is_source=True, font=ui_font(10))
-        self.source_combo.grid(row=0, column=0, sticky="ew")
+        self.source_combo = SearchableComboBox(source_values)
+        self.source_combo.setFont(ui_font(11))
+        self.source_combo.setMinimumWidth(200)
+        self.source_combo.currentTextChanged.connect(self._on_language_change)
+        lang_bar.addWidget(self.source_combo, 1)
 
-        self.target_combo = SearchableCombobox(langbar, textvariable=self.target_var, all_values=target_values, is_source=False, font=ui_font(10))
-        self.target_combo.grid(row=0, column=2, sticky="ew")
+        self.swap_btn = _action_button("⇄", COLORS["card2"], COLORS["text"], COLORS["primary"], "#000000", "bold", "8px 16px")
+        self.swap_btn.setFixedSize(48, 40)
+        self.swap_btn.setFont(ui_font(16, "bold"))
+        self.swap_btn.clicked.connect(self.swap_languages)
+        lang_bar.addWidget(self.swap_btn)
 
-        self.source_combo.bind("<<ComboboxSelected>>", self._on_language_change)
-        self.target_combo.bind("<<ComboboxSelected>>", self._on_language_change)
+        self.target_combo = SearchableComboBox(target_values)
+        self.target_combo.setFont(ui_font(11))
+        self.target_combo.setMinimumWidth(200)
+        self.target_combo.currentTextChanged.connect(self._on_language_change)
+        lang_bar.addWidget(self.target_combo, 1)
 
-        self.swap_btn = tk.Button(langbar, text="↔", command=self.swap_languages, bd=0, bg=COLORS["card2"], fg=COLORS["text"], activebackground=COLORS["primary"], activeforeground="white", font=ui_font(15, "bold"), cursor="hand2", width=4)
-        self.swap_btn.grid(row=0, column=1, padx=12)
-        self._apply_hover(self.swap_btn, COLORS["card2"], COLORS["primary"], COLORS["text"], "white")
+        layout.addLayout(lang_bar)
+        layout.addSpacing(14)
 
-        self._section_label("INPUT", 2, 0)
-        self._section_label("TRANSLATION", 2, 1)
+        # Section labels
+        labels_row = QHBoxLayout()
+        lbl_input = QLabel("INPUT")
+        lbl_input.setFont(ui_font(8, "semibold"))
+        lbl_input.setStyleSheet(f"color: {COLORS['muted']}; background: transparent;")
+        labels_row.addWidget(lbl_input, 1)
+        labels_row.addSpacing(12)
+        lbl_output = QLabel("TRANSLATION")
+        lbl_output.setFont(ui_font(8, "semibold"))
+        lbl_output.setStyleSheet(f"color: {COLORS['muted']}; background: transparent;")
+        labels_row.addWidget(lbl_output, 1)
+        layout.addLayout(labels_row)
+        layout.addSpacing(6)
 
-        left = tk.Frame(self.frame, bg=COLORS["card"], highlightbackground=COLORS["border"], highlightthickness=1)
-        left.grid(row=3, column=0, sticky="nsew", padx=(34, 10), pady=(6, 10))
-        left.grid_rowconfigure(0, weight=1)
-        left.grid_columnconfigure(0, weight=1)
+        # Text areas
+        text_row = QHBoxLayout()
+        text_row.setSpacing(12)
 
-        right = tk.Frame(self.frame, bg=COLORS["card"], highlightbackground=COLORS["border"], highlightthickness=1)
-        right.grid(row=3, column=1, sticky="nsew", padx=(10, 34), pady=(6, 10))
-        right.grid_rowconfigure(0, weight=1)
-        right.grid_columnconfigure(0, weight=1)
+        self.input_text = QPlainTextEdit()
+        self.input_text.setFont(QFont("Inter", 13))
+        self.input_text.setPlaceholderText("Ketik atau tempel teks di sini...")
+        self.input_text.textChanged.connect(self._on_input)
+        text_row.addWidget(self.input_text, 1)
 
-        self.input = tk.Text(left, wrap="word", bd=0, highlightthickness=0, bg=COLORS["card"], fg=COLORS["text"], insertbackground=COLORS["text"], selectbackground=COLORS["primary"], font=ui_font(12), padx=18, pady=18, undo=True)
-        self.input.grid(row=0, column=0, sticky="nsew")
+        self.output_text = QPlainTextEdit()
+        self.output_text.setFont(QFont("Inter", 13))
+        self.output_text.setReadOnly(True)
+        self.output_text.setPlaceholderText("Terjemahan akan muncul di sini...")
+        self.output_text.setStyleSheet(f"""
+            QPlainTextEdit {{
+                background-color: {COLORS['card']};
+                color: {COLORS['text']};
+                border: 1px solid {COLORS['border']};
+                border-radius: 6px;
+                padding: 12px;
+                font-size: 14px;
+            }}
+        """)
+        text_row.addWidget(self.output_text, 1)
 
-        self.output = tk.Text(right, wrap="word", bd=0, highlightthickness=0, bg=COLORS["card"], fg=COLORS["text"], selectbackground=COLORS["primary"], font=ui_font(12), padx=18, pady=18, state="disabled")
-        self.output.grid(row=0, column=0, sticky="nsew")
+        layout.addLayout(text_row, 1)
+        layout.addSpacing(8)
 
-        self.input.bind("<KeyRelease>", self._on_input)
-        self.input.bind("<FocusIn>", lambda e: left.config(highlightbackground=COLORS["primary"]))
-        self.input.bind("<FocusOut>", lambda e: left.config(highlightbackground=COLORS["border"]))
+        # Character counter
+        self.counter = QLabel("0 / 5,000")
+        self.counter.setFont(ui_font(9))
+        self.counter.setStyleSheet(f"color: {COLORS['muted']}; background: transparent;")
+        layout.addWidget(self.counter)
+        layout.addSpacing(14)
 
-        footer = tk.Frame(self.frame, bg=COLORS["bg"])
-        footer.grid(row=4, column=0, columnspan=2, sticky="ew", padx=34)
-        footer.grid_columnconfigure(0, weight=1)
+        # Action buttons
+        actions = QHBoxLayout()
+        actions.setSpacing(10)
+        actions.addStretch()
 
-        self.counter = tk.Label(footer, text="0 / 5,000", bg=COLORS["bg"], fg=COLORS["muted"], font=ui_font(9))
-        self.counter.grid(row=0, column=0, sticky="w")
+        self.clear_btn = _action_button("Clear", COLORS["card2"], COLORS["text"], COLORS["border"], COLORS["text"])
+        self.clear_btn.clicked.connect(self.clear)
+        actions.addWidget(self.clear_btn)
 
-        actions = tk.Frame(self.frame, bg=COLORS["bg"])
-        actions.grid(row=5, column=0, columnspan=2, padx=34, pady=(16, 24))
+        self.copy_btn = _action_button("Copy Result", COLORS["card2"], COLORS["text"], COLORS["border"], COLORS["text"])
+        self.copy_btn.clicked.connect(self.copy_result)
+        actions.addWidget(self.copy_btn)
 
-        self.clear_btn = tk.Button(actions, text="Clear", command=self.clear, bd=0, bg=COLORS["card2"], fg=COLORS["text"], activebackground=COLORS["border"], activeforeground=COLORS["text"], font=ui_font(10, "medium"), cursor="hand2", padx=20, pady=10)
-        self.clear_btn.pack(side="left", padx=(0, 8))
+        self.translate_btn = _action_button("Translate", COLORS["primary"], "#000000", COLORS["primary_hover"], "#000000", "bold")
+        self.translate_btn.clicked.connect(self.translate)
+        actions.addWidget(self.translate_btn)
 
-        self.copy_btn = tk.Button(actions, text="Copy Result", command=self.copy_result, bd=0, bg=COLORS["card2"], fg=COLORS["text"], activebackground=COLORS["border"], activeforeground=COLORS["text"], font=ui_font(10, "medium"), cursor="hand2", padx=20, pady=10)
-        self.copy_btn.pack(side="left", padx=8)
+        actions.addStretch()
+        layout.addLayout(actions)
+        layout.addSpacing(8)
 
-        self.translate_btn = tk.Button(actions, text="Translate", command=self.translate, bd=0, bg=COLORS["primary"], fg="#000000", activebackground=COLORS["primary_hover"], activeforeground="#000000", font=ui_font(10, "bold"), cursor="hand2", padx=28, pady=10)
-        self.translate_btn.pack(side="left", padx=8)
+        # Error label
+        self.error_label = QLabel("")
+        self.error_label.setFont(ui_font(9))
+        self.error_label.setStyleSheet(f"color: {COLORS['danger']}; background: transparent;")
+        self.error_label.setWordWrap(True)
+        layout.addWidget(self.error_label)
 
-        self.error_label = tk.Label(self.frame, text="", bg=COLORS["bg"], fg=COLORS["danger"], font=ui_font(9))
-        self.error_label.grid(row=6, column=0, columnspan=2, padx=34, sticky="nw")
+    def _on_input(self):
+        value = len(self.input_text.toPlainText())
+        color = COLORS["danger"] if value > self.max_input_chars else COLORS["muted"]
+        self.counter.setText(f"{value:,} / {self.max_input_chars:,}")
+        self.counter.setStyleSheet(f"color: {color}; background: transparent;")
 
-        self._apply_hover(self.clear_btn, COLORS["card2"], COLORS["border"], COLORS["text"], COLORS["text"])
-        self._apply_hover(self.copy_btn, COLORS["card2"], COLORS["border"], COLORS["text"], COLORS["text"])
-        self._apply_hover(self.translate_btn, COLORS["primary"], COLORS["primary_hover"], "#000000", "#000000")
-
-    def _apply_hover(self, widget, bg_normal, bg_hover, fg_normal, fg_hover):
-        widget.bind("<Enter>", lambda e: widget.config(bg=bg_hover, fg=fg_hover) if widget.cget("state") != "disabled" else None)
-        widget.bind("<Leave>", lambda e: widget.config(bg=bg_normal, fg=fg_normal) if widget.cget("state") != "disabled" else None)
-
-    def _section_label(self, text, row, col):
-        tk.Label(self.frame, text=text, bg=COLORS["bg"], fg=COLORS["muted"], font=ui_font(8, "semibold")).grid(row=row, column=col, sticky="w", padx=(34 if col == 0 else 10), pady=(5, 0))
-
-    def _on_input(self, event=None):
-        value = len(self.input.get("1.0", "end-1c"))
-        self.counter.config(text=f"{value:,} / {self.max_input_chars:,}", fg=COLORS["danger"] if value > self.max_input_chars else COLORS["muted"])
-
-    def _on_language_change(self, event=None):
+    def _on_language_change(self):
         if self.controller:
-            self.controller.save_language_preferences(self.source_var.get(), self.target_var.get())
+            self.controller.save_language_preferences(self.source_combo.currentText(), self.target_combo.currentText())
 
     def language_code(self, name):
         return LANGUAGES.get(name, "auto")
 
+    def set_source_language(self, name):
+        idx = self.source_combo.findText(name, Qt.MatchFlag.MatchFixedString)
+        if idx >= 0:
+            self.source_combo.setCurrentIndex(idx)
+
+    def set_target_language(self, name):
+        idx = self.target_combo.findText(name, Qt.MatchFlag.MatchFixedString)
+        if idx >= 0:
+            self.target_combo.setCurrentIndex(idx)
+
     def translate(self):
         self._on_language_change()
-        self.controller.translate_text(self.input.get("1.0", "end-1c"), self.source_var.get(), self.target_var.get())
+        self.controller.translate_text(
+            self.input_text.toPlainText(),
+            self.source_combo.currentText(),
+            self.target_combo.currentText()
+        )
 
     def show_translation(self, text):
-        self.output.config(state="normal")
-        self.output.delete("1.0", "end")
-        self.output.insert("1.0", text)
-        self.output.config(state="disabled")
+        self.output_text.setPlainText(text)
 
     def clear(self):
-        self.input.delete("1.0", "end")
-        self.show_translation("")
+        self.input_text.clear()
+        self.output_text.clear()
         self.clear_error()
         self._on_input()
-        self.show_status("Cleared", "success")
 
     def copy_result(self):
-        text = self.output.get("1.0", "end-1c").strip()
+        from PyQt6.QtWidgets import QApplication
+        text = self.output_text.toPlainText().strip()
         if text:
-            self.frame.clipboard_clear()
-            self.frame.clipboard_append(text)
-            self.show_status("Translation copied to clipboard", "success")
+            QApplication.clipboard().setText(text)
+            self.controller.view.show_status("Translation copied to clipboard", "success")
 
     def swap_languages(self):
-        if self.source_var.get() == "Auto Detect":
+        if self.source_combo.currentText() == "Auto Detect":
             return
-        source, target = self.source_var.get(), self.target_var.get()
-        self.source_var.set(target)
-        self.target_var.set(source)
+        source = self.source_combo.currentText()
+        target = self.target_combo.currentText()
+        self.set_source_language(target)
+        self.set_target_language(source)
         self._on_language_change()
 
     def set_translating(self, busy):
-        state = "disabled" if busy else "normal"
-        self.translate_btn.config(state=state, text="Translating…" if busy else "Translate")
-        self.clear_btn.config(state=state)
-        self.copy_btn.config(state=state)
-        self.swap_btn.config(state=state)
-        self.source_combo.config(state=state)
-        self.target_combo.config(state=state)
+        self.translate_btn.setEnabled(not busy)
+        self.translate_btn.setText("Translating…" if busy else "Translate")
+        self.clear_btn.setEnabled(not busy)
+        self.copy_btn.setEnabled(not busy)
+        self.swap_btn.setEnabled(not busy)
+        self.source_combo.setEnabled(not busy)
+        self.target_combo.setEnabled(not busy)
 
     def show_error(self, msg):
-        self.error_label.config(text=msg)
+        self.error_label.setText(msg)
 
     def clear_error(self):
-        self.error_label.config(text="")
-
-    def show_status(self, text, kind="info"):
-        self.controller.view.show_status(text, kind)
-
-    def show(self):
-        self.frame.grid(row=0, column=0, sticky="nsew")
-
-    def hide(self):
-        self.frame.grid_forget()
-
-    def refresh_history_if_visible(self):
-        self.controller.view.refresh_history_if_visible()
+        self.error_label.setText("")

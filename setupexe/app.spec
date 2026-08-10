@@ -14,9 +14,12 @@ datas = [
 ]
 
 hidden_imports = [
-    "tkinter",
-    "tkinter.ttk",
-    "tkinterweb",
+    "PyQt6",
+    "PyQt6.QtCore",
+    "PyQt6.QtGui",
+    "PyQt6.QtWidgets",
+    "deep_translator",
+    "deep_translator.google",
     "requests",
     "PIL",
     "sqlite3",
@@ -24,6 +27,7 @@ hidden_imports = [
     "datetime",
     "json",
     "webbrowser",
+    "beautifulsoup4",
 ]
 
 a = Analysis(
@@ -35,7 +39,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=["tkinter", "tkinterweb"],
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
     cipher=block_cipher,

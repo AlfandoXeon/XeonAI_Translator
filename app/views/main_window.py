@@ -1,127 +1,288 @@
-import tkinter as tk
-from tkinter import ttk
+from PyQt6.QtWidgets import (
+    QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QLabel,
+    QPushButton, QFrame, QStackedWidget, QSizePolicy
+)
+from PyQt6.QtCore import Qt, QSize
+from PyQt6.QtGui import QIcon, QPixmap
 from ..utils.constants import APP_NAME, APP_VERSION, COLORS, ICON_PATH
 from ..utils.fonts import ui_font
 
-class MainWindow:
-    def __init__(self, root):
-        self.root = root
-        self.root.title(APP_NAME)
-        self.root.geometry("1180x760")
-        self.root.minsize(900, 620)
-        self.root.configure(bg=COLORS["bg"])
+
+GLOBAL_QSS = f"""
+    QMainWindow {{
+        background-color: {COLORS["bg"]};
+    }}
+    QWidget {{
+        color: {COLORS["text"]};
+    }}
+    QToolTip {{
+        background-color: {COLORS["card"]};
+        color: {COLORS["text"]};
+        border: 1px solid {COLORS["border"]};
+        padding: 6px;
+        font-size: 11px;
+    }}
+    QScrollBar:vertical {{
+        background: {COLORS["bg"]};
+        width: 10px;
+        margin: 0;
+        border: none;
+    }}
+    QScrollBar::handle:vertical {{
+        background: {COLORS["card2"]};
+        min-height: 30px;
+        border-radius: 5px;
+    }}
+    QScrollBar::handle:vertical:hover {{
+        background: {COLORS["primary"]};
+    }}
+    QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+        height: 0;
+    }}
+    QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
+        background: none;
+    }}
+    QScrollBar:horizontal {{
+        background: {COLORS["bg"]};
+        height: 10px;
+        margin: 0;
+        border: none;
+    }}
+    QScrollBar::handle:horizontal {{
+        background: {COLORS["card2"]};
+        min-width: 30px;
+        border-radius: 5px;
+    }}
+    QScrollBar::handle:horizontal:hover {{
+        background: {COLORS["primary"]};
+    }}
+    QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{
+        width: 0;
+    }}
+    QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{
+        background: none;
+    }}
+    QComboBox {{
+        background-color: {COLORS["card2"]};
+        color: {COLORS["text"]};
+        border: 1px solid {COLORS["border"]};
+        border-radius: 6px;
+        padding: 8px 32px 8px 12px;
+        font-size: 13px;
+    }}
+    QComboBox:hover {{
+        border-color: {COLORS["primary"]};
+    }}
+    QComboBox::drop-down {{
+        subcontrol-origin: padding;
+        subcontrol-position: top right;
+        width: 30px;
+        border: none;
+        background: transparent;
+    }}
+    QComboBox::down-arrow {{
+        image: url(images/down_arrow.png);
+        width: 12px;
+        height: 12px;
+    }}
+    QComboBox QAbstractItemView {{
+        background-color: {COLORS["card2"]};
+        color: {COLORS["text"]};
+        border: 1px solid {COLORS["border"]};
+        selection-background-color: {COLORS["primary"]};
+        selection-color: #000000;
+        padding: 4px;
+        outline: none;
+    }}
+    QLineEdit {{
+        background-color: {COLORS["card"]};
+        color: {COLORS["text"]};
+        border: 1px solid {COLORS["border"]};
+        border-radius: 6px;
+        padding: 8px 12px;
+        font-size: 13px;
+        selection-background-color: {COLORS["primary"]};
+    }}
+    QLineEdit:focus {{
+        border-color: {COLORS["primary"]};
+    }}
+    QPlainTextEdit {{
+        background-color: {COLORS["card"]};
+        color: {COLORS["text"]};
+        border: 1px solid {COLORS["border"]};
+        border-radius: 6px;
+        padding: 12px;
+        font-size: 14px;
+        selection-background-color: {COLORS["primary"]};
+    }}
+    QPlainTextEdit:focus {{
+        border-color: {COLORS["primary"]};
+    }}
+"""
+
+
+class NavButton(QPushButton):
+    """Custom navigation button for the sidebar."""
+    def __init__(self, text, parent=None):
+        super().__init__(text, parent)
+        self._active = False
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedHeight(44)
+        self.setFont(ui_font(11, "medium"))
+        self._update_style()
+
+    def set_active(self, active: bool):
+        self._active = active
+        self._update_style()
+
+    def _update_style(self):
+        if self._active:
+            self.setStyleSheet(f"""
+                QPushButton {{
+                    background-color: {COLORS["card"]};
+                    color: {COLORS["text"]};
+                    border: none;
+                    border-radius: 8px;
+                    text-align: left;
+                    padding-left: 18px;
+                    font-size: 13px;
+                }}
+            """)
+        else:
+            self.setStyleSheet(f"""
+                QPushButton {{
+                    background-color: transparent;
+                    color: {COLORS["muted"]};
+                    border: none;
+                    border-radius: 8px;
+                    text-align: left;
+                    padding-left: 18px;
+                    font-size: 13px;
+                }}
+                QPushButton:hover {{
+                    background-color: {COLORS["card2"]};
+                    color: {COLORS["text"]};
+                }}
+            """)
+
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle(f"{APP_NAME} {APP_VERSION}")
+        self.setMinimumSize(960, 640)
+        self.resize(1180, 760)
+        self.setStyleSheet(GLOBAL_QSS)
         self._set_icon()
-        self._style()
-        self.status = tk.Frame(root, bg=COLORS["surface"], height=32)
-        self.status.pack(fill="x", side="bottom")
-        self.status.grid_columnconfigure(0, weight=1)
-        self.status.grid_columnconfigure(1, weight=1)
-        self.status.grid_columnconfigure(2, weight=1)
 
-        self.status_label = tk.Label(self.status, text="Ready", bg=COLORS["surface"], fg=COLORS["muted"], font=ui_font(9))
-        self.status_label.grid(row=0, column=0, sticky="w", padx=18, pady=7)
+        # Central widget
+        central = QWidget()
+        self.setCentralWidget(central)
+        main_layout = QVBoxLayout(central)
+        main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.setSpacing(0)
 
-        self.network_label = tk.Label(self.status, text="-- ms", bg=COLORS["surface"], fg=COLORS["muted"], font=ui_font(9, "medium"))
-        self.network_label.grid(row=0, column=1, sticky="", pady=7)
+        # Body: Sidebar + Content
+        body = QWidget()
+        body_layout = QHBoxLayout(body)
+        body_layout.setContentsMargins(0, 0, 0, 0)
+        body_layout.setSpacing(0)
 
-        tk.Label(self.status, text=f"Xeon-AI v{APP_VERSION}", bg=COLORS["surface"], fg=COLORS["muted"], font=ui_font(9)).grid(row=0, column=2, sticky="e", padx=18, pady=7)
+        # Sidebar
+        self.sidebar = QFrame()
+        self.sidebar.setFixedWidth(240)
+        self.sidebar.setStyleSheet(f"background-color: {COLORS['surface']};")
+        sidebar_layout = QVBoxLayout(self.sidebar)
+        sidebar_layout.setContentsMargins(14, 0, 14, 0)
+        sidebar_layout.setSpacing(0)
 
-        self.container = tk.Frame(root, bg=COLORS["bg"])
-        self.container.pack(side="top", fill="both", expand=True)
-        self.container.grid_rowconfigure(0, weight=1)
-        self.container.grid_columnconfigure(1, weight=1)
-        self.sidebar = tk.Frame(self.container, bg=COLORS["surface"], width=230)
-        self.sidebar.grid(row=0, column=0, sticky="nsew")
-        self.sidebar.grid_propagate(False)
-        self.content = tk.Frame(self.container, bg=COLORS["bg"])
-        self.content.grid(row=0, column=1, sticky="nsew")
-        self.content.grid_rowconfigure(0, weight=1)
-        self.content.grid_columnconfigure(0, weight=1)
-        self._build_sidebar()
+        # Brand header
+        brand = QWidget()
+        brand_layout = QVBoxLayout(brand)
+        brand_layout.setContentsMargins(6, 24, 6, 20)
+        brand_layout.setSpacing(0)
+
+        title = QLabel("Xeon-AI")
+        title.setFont(ui_font(22, "bold"))
+        title.setStyleSheet(f"color: #F8FAFC; background: transparent;")
+        brand_layout.addWidget(title)
+
+        subtitle = QLabel("T R A N S L A T O R")
+        subtitle.setFont(ui_font(10, "bold"))
+        subtitle.setStyleSheet(f"color: {COLORS['primary']}; background: transparent;")
+        brand_layout.addWidget(subtitle)
+
+        line = QFrame()
+        line.setFixedHeight(2)
+        line.setStyleSheet(f"background-color: {COLORS['primary']};")
+        brand_layout.addSpacing(10)
+        brand_layout.addWidget(line)
+
+        sidebar_layout.addWidget(brand)
+
+        # Nav buttons (without emojis)
+        self.nav_buttons = {}
+        for key, label in (("translator", "Translator"), ("history", "History"), ("api_docs", "API Documentation"), ("about", "About Developer")):
+            btn = NavButton(label)
+            sidebar_layout.addWidget(btn)
+            sidebar_layout.addSpacing(4)
+            self.nav_buttons[key] = btn
+
+        sidebar_layout.addStretch()
+
+        # Bottom tagline
+        tagline = QLabel("Fast • Clean • Private History")
+        tagline.setFont(ui_font(8))
+        tagline.setStyleSheet(f"color: {COLORS['muted']}; background: transparent; padding: 8px;")
+        sidebar_layout.addWidget(tagline)
+        sidebar_layout.addSpacing(14)
+
+        body_layout.addWidget(self.sidebar)
+
+        # Content area (stacked widget)
+        self.stacked = QStackedWidget()
+        self.stacked.setStyleSheet(f"background-color: {COLORS['bg']};")
+        body_layout.addWidget(self.stacked)
+
+        main_layout.addWidget(body, 1)
+
+        # Status bar
+        status_bar = QFrame()
+        status_bar.setFixedHeight(36)
+        status_bar.setStyleSheet(f"background-color: {COLORS['surface']};")
+        status_layout = QHBoxLayout(status_bar)
+        status_layout.setContentsMargins(18, 0, 18, 0)
+        status_layout.setSpacing(0)
+
+        self.status_label = QLabel("Ready")
+        self.status_label.setFont(ui_font(9))
+        self.status_label.setStyleSheet(f"color: {COLORS['muted']}; background: transparent;")
+        status_layout.addWidget(self.status_label, 1, Qt.AlignmentFlag.AlignLeft)
+
+        self.network_label = QLabel("-- ms")
+        self.network_label.setFont(ui_font(9, "medium"))
+        self.network_label.setStyleSheet(f"color: {COLORS['muted']}; background: transparent;")
+        self.network_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        status_layout.addWidget(self.network_label, 1, Qt.AlignmentFlag.AlignCenter)
+
+        version_label = QLabel(f"Xeon-AI v{APP_VERSION}")
+        version_label.setFont(ui_font(9))
+        version_label.setStyleSheet(f"color: {COLORS['muted']}; background: transparent;")
+        status_layout.addWidget(version_label, 1, Qt.AlignmentFlag.AlignRight)
+
+        main_layout.addWidget(status_bar)
 
     def _set_icon(self):
         try:
-            icon = tk.PhotoImage(file=str(ICON_PATH))
-            self.root.iconphoto(True, icon)
-            self._icon_ref = icon
+            icon = QIcon(str(ICON_PATH))
+            self.setWindowIcon(icon)
         except Exception:
             pass
 
-    def _style(self):
-        style = ttk.Style(self.root)
-        try: style.theme_use("clam")
-        except tk.TclError: pass
-        style.configure("TCombobox", fieldbackground=COLORS["card2"], background=COLORS["card2"], foreground=COLORS["text"], arrowcolor=COLORS["muted"], bordercolor=COLORS["border"], lightcolor=COLORS["border"], darkcolor=COLORS["border"], padding=9)
-        style.map("TCombobox", fieldbackground=[("readonly", COLORS["card2"])], foreground=[("readonly", COLORS["text"])])
-        
-        # Sleek, modern TScrollbar styling for dark mode
-        style.configure("Vertical.TScrollbar", troughcolor=COLORS["bg"], background=COLORS["card2"], bordercolor=COLORS["bg"], arrowcolor=COLORS["muted"], lightcolor=COLORS["bg"], darkcolor=COLORS["bg"], arrowsize=10, gripcount=0)
-        style.map("Vertical.TScrollbar", background=[("active", COLORS["primary"]), ("pressed", COLORS["primary_hover"])], arrowcolor=[("active", COLORS["text"])])
-        style.configure("Horizontal.TScrollbar", troughcolor=COLORS["bg"], background=COLORS["card2"], bordercolor=COLORS["bg"], arrowcolor=COLORS["muted"], lightcolor=COLORS["bg"], darkcolor=COLORS["bg"], arrowsize=10, gripcount=0)
-        style.map("Horizontal.TScrollbar", background=[("active", COLORS["primary"]), ("pressed", COLORS["primary_hover"])], arrowcolor=[("active", COLORS["text"])])
-
-        # Global option database styling for combobox popdown listbox and legacy scrollbars
-        self.root.option_add("*TCombobox*Listbox.background", COLORS["card2"])
-        self.root.option_add("*TCombobox*Listbox.foreground", COLORS["text"])
-        self.root.option_add("*TCombobox*Listbox.selectBackground", COLORS["primary"])
-        self.root.option_add("*TCombobox*Listbox.selectForeground", "white")
-        self.root.option_add("*TCombobox*Listbox.font", ui_font(10))
-        self.root.option_add("*TCombobox*Listbox.bd", 0)
-        self.root.option_add("*TCombobox*Listbox.relief", "flat")
-        self.root.option_add("*TCombobox*Listbox.highlightThickness", 1)
-        self.root.option_add("*TCombobox*Listbox.highlightColor", COLORS["border"])
-        self.root.option_add("*TCombobox*Listbox.highlightBackground", COLORS["border"])
-
-        self.root.option_add("*Scrollbar.background", COLORS["card2"])
-        self.root.option_add("*Scrollbar.troughColor", COLORS["bg"])
-        self.root.option_add("*Scrollbar.activeBackground", COLORS["primary"])
-        self.root.option_add("*Scrollbar.highlightThickness", 0)
-        self.root.option_add("*Scrollbar.width", 10)
-        self.root.option_add("*Scrollbar.borderWidth", 0)
-        self.root.option_add("*Scrollbar.relief", "flat")
-        self.root.option_add("*Scrollbar.elementBorderWidth", 0)
-
-    def _build_sidebar(self):
-        brand = tk.Frame(self.sidebar, bg=COLORS["surface"])
-        brand.pack(fill="x", padx=18, pady=(24, 25))
-
-        # Bold fierce title: Xeon-AI
-        tk.Label(brand, text="Xeon-AI", bg=COLORS["surface"], fg="#F8FAFC", font=ui_font(22, "bold")).pack(anchor="w")
-
-        # Tracked neon subtitle: TRANSLATOR
-        sub_frame = tk.Frame(brand, bg=COLORS["surface"])
-        sub_frame.pack(anchor="w", pady=(2, 0))
-        tk.Label(sub_frame, text="T R A N S L A T O R", bg=COLORS["surface"], fg=COLORS["primary"], font=ui_font(10, "bold")).pack(anchor="w")
-
-        # Decorative neon line bar
-        line_bar = tk.Frame(brand, bg=COLORS["primary"], height=2)
-        line_bar.pack(fill="x", pady=(10, 0))
-
-        self.nav_buttons = {}
-        for key, label in (("translator", "Translator"), ("history", "History"), ("api_docs", "API Documentation"), ("about", "About Developer")):
-            btn = tk.Button(self.sidebar, text=label, anchor="w", bd=0, relief="flat", cursor="hand2", padx=18, pady=12, bg=COLORS["surface"], fg=COLORS["muted"], activebackground=COLORS["card"], activeforeground=COLORS["text"], font=ui_font(10, "medium"))
-            btn.pack(fill="x", padx=12, pady=3)
-            self._apply_nav_hover(btn, key)
-            self.nav_buttons[key] = btn
-        bottom = tk.Frame(self.sidebar, bg=COLORS["surface"])
-        bottom.pack(side="bottom", fill="x", padx=20, pady=20)
-        tk.Label(bottom, text="Fast • Clean • Private History", bg=COLORS["surface"], fg=COLORS["muted"], font=ui_font(8)).pack(anchor="w")
-
-    def _apply_nav_hover(self, btn, key):
-        def _enter(e):
-            if getattr(self, "active_nav_key", None) != key:
-                btn.configure(bg=COLORS["card2"], fg=COLORS["text"])
-        def _leave(e):
-            if getattr(self, "active_nav_key", None) != key:
-                btn.configure(bg=COLORS["surface"], fg=COLORS["muted"])
-        btn.bind("<Enter>", _enter)
-        btn.bind("<Leave>", _leave)
-
     def set_nav_active(self, key):
-        self.active_nav_key = key
         for k, btn in self.nav_buttons.items():
-            active = k == key
-            btn.configure(bg=COLORS["card"] if active else COLORS["surface"], fg=COLORS["text"] if active else COLORS["muted"])
+            btn.set_active(k == key)
 
     def update_network_status(self, text, color):
-        self.network_label.config(text=text, fg=color)
+        self.network_label.setText(text)
+        self.network_label.setStyleSheet(f"color: {color}; background: transparent;")
